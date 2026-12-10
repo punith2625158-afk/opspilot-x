@@ -1,1 +1,42 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpsPilot X | Reliability lab</title><style>body{font:16px system-ui;background:#101827;color:#e5edf8;margin:0}main{max-width:1000px;margin:auto;padding:32px}header{display:flex;justify-content:space-between;align-items:center}small{color:#8ca4bd}section{background:#19263a;border:1px solid #30425a;border-radius:12px;padding:24px;margin:18px 0}input,button{font:inherit;padding:10px;border-radius:6px;border:1px solid #47617e;background:#101827;color:white;margin:5px}button{background:#176b75;cursor:pointer}pre{white-space:pre-wrap}table{width:100%;text-align:left;border-collapse:collapse}td,th{padding:12px;border-bottom:1px solid #30425a}</style><main><header><h1>OpsPilot X</h1><small>RELIABILITY LAB / SANDBOX</small></header><p>Incident investigation and controlled recovery simulation.</p><section><h2>Inject telemetry</h2><label>Operator token <input id="token" type="password"></label><label>Service <input id="service" value="payment-api"></label><label>Latency ms <input id="latency" type="number" value="800"></label><label>Error rate <input id="errors" type="number" step="0.01" value="0.08"></label><button id="inject">Submit telemetry</button></section><section><h2>Incident queue</h2><button id="refresh">Refresh</button><table><thead><tr><th>Service</th><th>Latency</th><th>Errors</th><th>Investigation</th></tr></thead><tbody id="rows"></tbody></table></section><section><h2>Evidence console</h2><pre id="output" aria-live="polite">Select an incident.</pre></section><a href="/docs" style="color:#81d8e0">OpenAPI documentation</a></main><script>const $=id=>document.getElementById(id);async function api(path,body){let r=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+$('token').value},body:JSON.stringify(body)}:{headers:{Authorization:'Bearer '+$('token').value}});let j=await r.json();if(!r.ok)throw Error(JSON.stringify(j));return j}function show(x){$('output').textContent=JSON.stringify(x,null,2)}async function refresh(){try{let rows=await api('incidents');$('rows').replaceChildren();for(let r of rows){let tr=document.createElement('tr');for(let v of [r.service,r.latency+' ms',(r.errors*100).toFixed(1)+'%']){let td=document.createElement('td');td.textContent=v;tr.append(td)}let td=document.createElement('td'),b=document.createElement('button');b.textContent='Investigate';b.onclick=async()=>{try{show(await api('incidents/'+r.id+'/diagnosis'))}catch(e){show(e.message)}};td.append(b);let s=document.createElement('button');s.textContent='Simulate';s.onclick=async()=>{if(confirm('Approve sandbox simulation?'))try{show(await api('incidents/'+r.id+'/simulate',{key:crypto.randomUUID(),approved:true}))}catch(e){show(e.message)}};td.append(s);tr.append(td);$('rows').append(tr)}}catch(e){show(e.message)}}$('refresh').onclick=refresh;$('inject').onclick=async()=>{try{show(await api('telemetry',{service:$('service').value,latency:Number($('latency').value),errors:Number($('errors').value)}));await refresh()}catch(e){show(e.message)}};$('token').onchange=refresh;</script></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpsPilot X | Reliability lab</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+<main>
+  <header><h1>OpsPilot X</h1><small>RELIABILITY LAB / SANDBOX</small></header>
+  <p>Investigate synthetic incidents and simulate recovery. No real infrastructure is changed.</p>
+  <section aria-labelledby="telemetry-title">
+    <h2 id="telemetry-title">Inject telemetry</h2>
+    <form id="telemetry">
+      <label>Operator token <input id="token" type="password" autocomplete="off" required></label>
+      <label>Service <input id="service" value="payment-api" maxlength="80" pattern="[A-Za-z0-9_.\-]+" required></label>
+      <label>Latency in ms <input id="latency" type="number" value="800" min="0" max="100000" step="any" required></label>
+      <label>Error rate <input id="errors" type="number" value="0.08" min="0" max="1" step="any" required></label>
+      <button id="inject" type="submit">Submit telemetry</button>
+    </form>
+  </section>
+  <p id="notice" role="status" aria-live="polite">Enter your operator token to load incidents.</p>
+  <section aria-labelledby="incident-title">
+    <h2 id="incident-title">Incident queue</h2>
+    <button id="refresh" type="button">Refresh</button>
+    <div class="table-scroll" role="region" aria-label="Incident table" tabindex="0">
+      <table>
+        <thead><tr><th scope="col">Service</th><th scope="col">Latency</th><th scope="col">Errors</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+  <section aria-labelledby="evidence-title">
+    <h2 id="evidence-title">Evidence console</h2>
+    <pre id="output">Select an incident.</pre>
+  </section>
+  <a href="/docs">OpenAPI documentation</a>
+</main>
+</body>
+</html>

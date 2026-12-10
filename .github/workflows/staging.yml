@@ -62,6 +62,14 @@ jobs:
             sleep 1
           done
           python scripts/smoke.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify dashboard behavior in Chromium
+        run: |
+          npm install --no-save --package-lock=false @playwright/test@1.56.1
+          npx playwright install --with-deps chromium
+          npx playwright test scripts/dashboard.spec.cjs --workers=1 --timeout=30000
       - name: Package the tested build context
         id: package
         run: |
