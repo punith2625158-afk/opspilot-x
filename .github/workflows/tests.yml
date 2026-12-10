@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      OPS_TOKEN: github-ci-disposable-test-token
+      OPS_TOKEN: github-ci-disposable-test-token-not-for-use
       OPS_SMOKE_URL: http://127.0.0.1:18000
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +28,7 @@ jobs:
       - run: docker run -d --name opspilot -e OPS_TOKEN -p 127.0.0.1:18000:8000 opspilot-sandbox:ci
       - run: |
           for attempt in $(seq 1 20); do
-            if curl -fsS "$OPS_SMOKE_URL/api/health"; then break; fi
+            if curl -fsS "$OPS_SMOKE_URL/api/ready"; then break; fi
             sleep 1
           done
           python3 scripts/smoke.py

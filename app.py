@@ -42,6 +42,18 @@ async def security(request,call_next):
     return response
 @app.get('/api/health')
 def health(): return {'status':'ok','mode':'sandbox','storage':'sqlite','configured':bool(TOKEN)}
+@app.get('/api/ready', include_in_schema=False)
+def readiness():
+    if len(TOKEN) < 32:
+        raise HTTPException(503, 'Sandbox not configured')
+    try:
+        with db() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            connection.rollback()
+    except sqlite3.Error:
+        raise HTTPException(503, 'Storage unavailable') from None
+    return {'status': 'ready', 'mode': 'sandbox'}
+
 @app.get('/api/incidents',dependencies=[Depends(operator)])
 def incidents():
     with db() as c: return [dict(r) for r in c.execute('SELECT * FROM incidents ORDER BY id DESC LIMIT 100')]

@@ -18,3 +18,7 @@ Docker alternative: `docker build -t opspilot-sandbox .` then `docker run --rm -
 ## Release boundary
 
 Python owns incident state in SQLite. The Java gateway, Angular client and MySQL connectivity check are exploratory and are not required for the supported demo. A clean compile is not proof of an integrated stack. Keep the demo local or in isolated, access-controlled staging. There is no production authentication, tenant isolation, telemetry retention policy or real infrastructure integration. See [architecture and release gates](docs/architecture.md).
+
+## Staging releases
+
+See the [private staging runbook](docs/staging.md) for the GitHub Actions build, approval and Railway setup. Production deployment is not configured.

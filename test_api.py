@@ -47,3 +47,13 @@ def test_policy_and_rollback_retry(client):
     assert client.get('/api/incidents',headers=h).json()[0]['status']=='open'
     assert client.post(p,headers=h,json={'key':'rollback-key','approved':True}).status_code==409
     assert client.post(p,headers=h,json={'key':'recovery-key','approved':True,'action':'clear_cache'}).json()['action']=='clear_cache'
+
+
+def test_readiness_requires_configured_writable_store(client, tmp_path, monkeypatch):
+    assert client.get('/api/ready').status_code == 503
+    monkeypatch.setattr(app, 'TOKEN', 'x' * 32)
+    assert client.get('/api/ready').json() == {'status': 'ready', 'mode': 'sandbox'}
+    monkeypatch.setattr(app, 'DB', str(tmp_path / 'missing-directory' / 'db.sqlite3'))
+    failure = client.get('/api/ready')
+    assert failure.status_code == 503
+    assert failure.json() == {'detail': 'Storage unavailable'}

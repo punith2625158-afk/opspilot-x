@@ -27,6 +27,7 @@ def call(path, payload=None, *, auth=True, expected=200):
 assert b"OpsPilot X" in call("/", auth=False)
 health = call("/api/health", auth=False)
 assert health["mode"] == "sandbox" and health["configured"]
+assert call("/api/ready", auth=False) == {"status": "ready", "mode": "sandbox"}
 call("/api/incidents", auth=False, expected=401)
 incident = call("/api/telemetry", {"service": "ci-synthetic", "latency": 800, "errors": 0.1})
 i = incident["id"]
