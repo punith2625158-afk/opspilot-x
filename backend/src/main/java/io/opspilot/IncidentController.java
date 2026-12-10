@@ -54,4 +54,16 @@ public class IncidentController {
   authorize(header);
   return db.queryForList("SELECT previous,current,created_at FROM incident_audit WHERE incident_id=? ORDER BY id LIMIT 100",id);
  }
+
+ @Value("${DIAGNOSTICS_URL:http://diagnostics:8000}") private String diagnosticsUrl;
+ @GetMapping("/incidents/{id}/recommendations")
+ public Object recommendations(@RequestHeader(value="Authorization",defaultValue="") String header,@PathVariable long id){
+  authorize(header);
+  var rows=db.queryForList("SELECT latency,errors FROM telemetry WHERE id=? AND incident=TRUE",id);
+  if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+  var factory=new org.springframework.http.client.SimpleClientHttpRequestFactory();
+  factory.setConnectTimeout(2000);factory.setReadTimeout(3000);
+  try{return org.springframework.web.client.RestClient.builder().requestFactory(factory).build().post().uri(diagnosticsUrl+"/recommend").body(rows.getFirst()).retrieve().body(Map.class);}
+  catch(org.springframework.web.client.RestClientException e){throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Diagnostics unavailable");}
+ }
 }
