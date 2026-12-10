@@ -28,6 +28,19 @@ public class IncidentController {
   authorize(header);
   if(t==null || t.latency()==null || t.errors()==null || t.service()==null || !t.service().matches("[a-zA-Z0-9_.-]{1,80}") || !Double.isFinite(t.latency()) || t.latency()<0 || t.latency()>100000 || !Double.isFinite(t.errors()) || t.errors()<0 || t.errors()>1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
   boolean incident=t.latency()>500 || t.errors()>.05;
+  if(!incident){
+   var history=db.queryForList("SELECT latency FROM telemetry WHERE service=? ORDER BY id DESC LIMIT 100",Double.class,t.service());
+   if(history.size()>=20){
+    var factory=new org.springframework.http.client.SimpleClientHttpRequestFactory();
+    factory.setConnectTimeout(1000);factory.setReadTimeout(1500);
+    try{
+     var result=org.springframework.web.client.RestClient.builder().requestFactory(factory).build().post().uri(diagnosticsUrl+"/assess").body(Map.of("history",history,"latency",t.latency(),"errors",t.errors())).retrieve().body(Map.class);
+     incident=result!=null && Boolean.TRUE.equals(result.get("incident"));
+    }catch(org.springframework.web.client.RestClientException e){
+     org.slf4j.LoggerFactory.getLogger(IncidentController.class).warn("Adaptive assessment unavailable; fixed thresholds retained");
+    }
+   }
+  }
   db.update("INSERT INTO telemetry(service,latency,errors,incident) VALUES(?,?,?,?)",t.service(),t.latency(),t.errors(),incident);
   return Map.of("incident",incident);
  }
