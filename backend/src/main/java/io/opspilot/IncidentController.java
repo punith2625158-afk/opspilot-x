@@ -31,4 +31,27 @@ public class IncidentController {
   db.update("INSERT INTO telemetry(service,latency,errors,incident) VALUES(?,?,?,?)",t.service(),t.latency(),t.errors(),incident);
   return Map.of("incident",incident);
  }
+
+ @PostMapping("/incidents/{id}/transition")
+ @org.springframework.transaction.annotation.Transactional
+ public Map<String,Object> transition(@RequestHeader(value="Authorization",defaultValue="") String header,@PathVariable long id,@RequestBody Map<String,String> body){
+  authorize(header);
+  String target=body.get("status");
+  if(!"acknowledged".equals(target)&&!"resolved".equals(target))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+  var locked=db.queryForList("SELECT id FROM telemetry WHERE id=? AND incident=TRUE FOR UPDATE",id);
+  if(locked.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+  var states=db.queryForList("SELECT status FROM incident_state WHERE incident_id=?",id);
+  String current=states.isEmpty()?"open":states.getFirst().get("status").toString();
+  if(current.equals(target))return Map.of("status",current,"changed",false);
+  if(!((current.equals("open")&&target.equals("acknowledged"))||(current.equals("acknowledged")&&target.equals("resolved"))))throw new ResponseStatusException(HttpStatus.CONFLICT);
+  if(states.isEmpty())db.update("INSERT INTO incident_state(incident_id,status) VALUES(?,?)",id,target);
+  else db.update("UPDATE incident_state SET status=? WHERE incident_id=?",target,id);
+  db.update("INSERT INTO incident_audit(incident_id,previous,current) VALUES(?,?,?)",id,current,target);
+  return Map.of("status",target,"changed",true);
+ }
+ @GetMapping("/incidents/{id}/audit")
+ public List<Map<String,Object>> audit(@RequestHeader(value="Authorization",defaultValue="") String header,@PathVariable long id){
+  authorize(header);
+  return db.queryForList("SELECT previous,current,created_at FROM incident_audit WHERE incident_id=? ORDER BY id LIMIT 100",id);
+ }
 }
