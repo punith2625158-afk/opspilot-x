@@ -1,0 +1,27 @@
+package io.opspilot;
+import jakarta.servlet.*;
+import jakarta.servlet.http.*;
+import java.io.IOException;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+@Component
+public class ApiRateLimit extends OncePerRequestFilter {
+ private final Bucket bucket=new Bucket();
+ static final class Bucket {
+  private double tokens=120;
+  private long last=System.nanoTime();
+  synchronized boolean allow(){
+   long now=System.nanoTime();
+   tokens=Math.min(120,tokens+Math.max(0,now-last)/1_000_000_000.0*20);
+   last=now;
+   if(tokens<1)return false;
+   tokens-=1;return true;
+  }
+ }
+ @Override protected void doFilterInternal(HttpServletRequest req,HttpServletResponse res,FilterChain chain)throws ServletException,IOException{
+  if(req.getRequestURI().startsWith("/api/")&&!req.getRequestURI().equals("/api/health")&&!bucket.allow()){
+   res.setStatus(429);res.setHeader("Retry-After","1");return;
+  }
+  chain.doFilter(req,res);
+ }
+}
