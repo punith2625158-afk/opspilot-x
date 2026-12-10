@@ -1,3 +1,4 @@
+from typing import Literal
 import os, sqlite3, secrets
 from contextlib import closing
 from fastapi import FastAPI, Header, HTTPException, Depends
@@ -19,6 +20,8 @@ def connect():
     c.row_factory=sqlite3.Row
     c.execute("CREATE TABLE IF NOT EXISTS telemetry(id INTEGER PRIMARY KEY, service TEXT NOT NULL, latency REAL NOT NULL, errors REAL NOT NULL, incident INTEGER NOT NULL)")
     c.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_incident ON telemetry(incident,id)")
+    c.execute("CREATE TABLE IF NOT EXISTS incident_state(incident_id INTEGER PRIMARY KEY, status TEXT NOT NULL CHECK(status IN ('acknowledged','resolved')))")
+    c.execute("CREATE TABLE IF NOT EXISTS incident_audit(id INTEGER PRIMARY KEY, incident_id INTEGER NOT NULL, previous TEXT NOT NULL, current TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
     return c
 @app.get("/api/health")
 def health(): return {"status":"ok","mode":"sandbox"}
@@ -39,7 +42,7 @@ def ingest(t:Telemetry):
 @app.get("/api/incidents",dependencies=[Depends(authorize)])
 def incidents():
     with closing(connect()) as c:
-        return [dict(row) for row in c.execute("SELECT * FROM telemetry WHERE incident=1 ORDER BY id DESC LIMIT 100")]
+        return [dict(row) for row in c.execute("SELECT t.*, COALESCE(s.status, 'open') AS status FROM telemetry t LEFT JOIN incident_state s ON s.incident_id=t.id WHERE t.incident=1 ORDER BY t.id DESC LIMIT 100")]
 
 @app.get("/api/incidents/{incident_id}/recommendations",dependencies=[Depends(authorize)])
 def recommendations(incident_id:int):
@@ -51,3 +54,27 @@ def recommendations(incident_id:int):
     errors=min(1.0,row["errors"]/.1)
     candidates=[Action("inspect_latency",latency,.6,.05,.1),Action("inspect_errors",errors,.6,.05,.1)]
     return {"incident_id":incident_id,"mode":"advisory","actions":[asdict(a) for a in rank(candidates)],"note":"Heuristic scores, not calibrated probabilities; no execution"}
+
+class Transition(BaseModel):
+    status: Literal["acknowledged","resolved"]
+@app.post("/api/incidents/{incident_id}/transition",dependencies=[Depends(authorize)])
+def transition(incident_id:int, request:Transition):
+    with closing(connect()) as c, c:
+        c.execute("BEGIN IMMEDIATE")
+        if not c.execute("SELECT 1 FROM telemetry WHERE id=? AND incident=1",(incident_id,)).fetchone():
+            raise HTTPException(404,"Incident not found")
+        row=c.execute("SELECT status FROM incident_state WHERE incident_id=?",(incident_id,)).fetchone()
+        previous=row["status"] if row else "open"
+        if previous==request.status:
+            return {"status":previous,"changed":False}
+        if (previous,request.status) not in {("open","acknowledged"),("acknowledged","resolved")}:
+            raise HTTPException(409,"Invalid state transition")
+        c.execute("INSERT INTO incident_state VALUES(?,?) ON CONFLICT(incident_id) DO UPDATE SET status=excluded.status",(incident_id,request.status))
+        c.execute("INSERT INTO incident_audit(incident_id,previous,current) VALUES(?,?,?)",(incident_id,previous,request.status))
+        return {"status":request.status,"changed":True}
+@app.get("/api/incidents/{incident_id}/audit",dependencies=[Depends(authorize)])
+def audit(incident_id:int):
+    with closing(connect()) as c:
+        if not c.execute("SELECT 1 FROM telemetry WHERE id=? AND incident=1",(incident_id,)).fetchone():
+            raise HTTPException(404,"Incident not found")
+        return [dict(row) for row in c.execute("SELECT * FROM incident_audit WHERE incident_id=? ORDER BY id",(incident_id,))]
