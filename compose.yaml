@@ -29,5 +29,9 @@ services:
       - "127.0.0.1:8080:80"
     depends_on:
       - gateway
+  diagnostics:
+    build:
+      context: .
+      dockerfile: Dockerfile.diagnostics
 volumes:
   mysql_data:
