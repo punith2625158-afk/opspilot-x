@@ -1,5 +1,7 @@
 name: OpsPilot staging release
 on:
+  push:
+    branches: [main, release/sandbox-v0-5]
   pull_request:
   workflow_dispatch:
     inputs:
