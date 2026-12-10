@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: opspilot-staging-${{ github.ref }
+  group: opspilot-staging-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   verify:
@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     outputs:
-      package_sha256: ${{ steps.package.outputs.sha256 }
+      package_sha256: ${{ steps.package.outputs.sha256 }}
     env:
       OPS_TOKEN: ci-only-fixture-7a12c62a2b17416ea003bf15
       OPS_SMOKE_URL: http://127.0.0.1:18000
@@ -66,7 +66,7 @@ jobs:
           echo "sha256=$(cut -d' ' -f1 opspilot-release.tar.gz.sha256)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: opspilot-release-${{ github.sha }
+          name: opspilot-release-${{ github.sha }}
           path: |
             opspilot-release.tar.gz
             opspilot-release.tar.gz.sha256
@@ -88,7 +88,7 @@ jobs:
           python-version: "3.13"
       - uses: actions/download-artifact@v4
         with:
-          name: opspilot-release-${{ github.sha }
+          name: opspilot-release-${{ github.sha }}
       - run: |
           python -m pip install pip-audit==2.10.1
           python -m pip_audit --no-deps --disable-pip -r release-context/requirements-runtime.txt
@@ -102,10 +102,10 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: opspilot-release-${{ github.sha }
+          name: opspilot-release-${{ github.sha }}
       - name: Verify and unpack the tested source
         env:
-          EXPECTED_SHA256: ${{ needs.verify.outputs.package_sha256 }
+          EXPECTED_SHA256: ${{ needs.verify.outputs.package_sha256 }}
         run: |
           set -euo pipefail
           [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
@@ -121,10 +121,10 @@ jobs:
         working-directory: deploy-context
         env:
           CI: "true"
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_STAGING_TOKEN }
-          RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }
-          RAILWAY_ENVIRONMENT_ID: ${{ vars.RAILWAY_ENVIRONMENT_ID }
-          RAILWAY_SERVICE_ID: ${{ vars.RAILWAY_SERVICE_ID }
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_STAGING_TOKEN }}
+          RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
+          RAILWAY_ENVIRONMENT_ID: ${{ vars.RAILWAY_ENVIRONMENT_ID }}
+          RAILWAY_SERVICE_ID: ${{ vars.RAILWAY_SERVICE_ID }}
         run: |
           set -euo pipefail
           : "${RAILWAY_TOKEN:?Configure an environment-scoped staging token}"
