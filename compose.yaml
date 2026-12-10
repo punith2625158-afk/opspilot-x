@@ -14,5 +14,20 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+  gateway:
+    build: ./backend
+    environment:
+      MYSQL_URL: jdbc:mysql://mysql:3306/opspilot
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}
+      OPS_TOKEN: ${OPS_TOKEN:?Set OPS_TOKEN}
+    depends_on:
+      mysql:
+        condition: service_healthy
+  dashboard:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - gateway
 volumes:
   mysql_data:
