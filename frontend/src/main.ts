@@ -4,7 +4,7 @@ interface Analysis {status:string;assessment:string|null;baseline_count:number;m
 interface Incident {id:number;service:string;latency:number;errors:number;status:string}
 @Component({selector:'app-root',template:`
 <main><header><h1>OpsPilot X</h1><p>Reliability operations console</p></header>
-<label>Operator token <input type="password" #token autocomplete="off"></label>
+<label>Operator token <input type="password" #token autocomplete="off" [disabled]="busy()" (input)="clearSession()"></label>
 <button (click)="load(token.value)" [disabled]="busy()">Refresh incidents</button>
 <p role="status">{{message()}}</p>
 <section><article><small>Recent incidents</small><h2>{{rows().length}}</h2></article><article><small>Open incidents</small><h2>{{openCount()}}</h2></article></section>
@@ -27,6 +27,7 @@ interface Incident {id:number;service:string;latency:number;errors:number;status
 class Dashboard {
  analysis=signal<Analysis|null>(null);
  rows=signal<Incident[]>([]);busy=signal(false);message=signal('Enter operator credentials to load incidents.');
+ clearSession(){this.rows.set([]);this.analysis.set(null);this.message.set('Enter operator credentials to load incidents.');}
  openCount(){return this.rows().filter(r=>r.status==='open').length;}
  async load(token:string){this.analysis.set(null);this.busy.set(true);this.rows.set([]);try{const response=await fetch('/api/incidents',{headers:{Authorization:'Bearer '+token},cache:'no-store'});if(!response.ok)throw new Error('Request failed: '+response.status);this.rows.set(await response.json());this.message.set('Incidents loaded.');}catch(e){this.message.set(e instanceof Error?e.message:'Network error');}finally{this.busy.set(false);}}
  async analyze(token:string,id:number){

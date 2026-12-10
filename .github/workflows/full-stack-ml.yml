@@ -30,6 +30,14 @@ jobs:
         run: docker compose up -d --build
       - name: Replay normal and anomalous telemetry through Java and MySQL
         run: python scripts/full_stack_replay.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify the Angular analysis view in Chromium
+        run: |
+          npm install --no-save --package-lock=false @playwright/test@1.56.1
+          npx playwright install --with-deps chromium
+          npx playwright test scripts/full_stack_ui.spec.cjs --workers=1 --timeout=30000
       - name: Verify that a Python outage does not corrupt incidents
         run: |
           docker compose stop analyzer
