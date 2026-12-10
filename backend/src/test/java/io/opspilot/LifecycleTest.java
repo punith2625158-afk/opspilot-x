@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 class LifecycleTest {
  private final JdbcTemplate db=mock(JdbcTemplate.class);
- private final IncidentController c=new IncidentController(db,"test");
+ private final IncidentController c=new IncidentController(db,mock(JwtAccess.class));
  private final String auth="Bearer test";
  @Test void missingLatency(){
   assertEquals(400,assertThrows(ResponseStatusException.class,()->c.ingest(auth,new IncidentController.Telemetry("api",null,.1))).getStatusCode().value());

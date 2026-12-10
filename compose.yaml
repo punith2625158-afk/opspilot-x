@@ -9,6 +9,7 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
       - ./database/mysql/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
+      - ./database/mysql/002_simulation_jobs.sql:/docker-entrypoint-initdb.d/002_simulation_jobs.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost --silent"]
       interval: 5s
@@ -19,10 +20,21 @@ services:
     environment:
       MYSQL_URL: jdbc:mysql://mysql:3306/opspilot
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}
-      OPS_TOKEN: ${OPS_TOKEN:?Set OPS_TOKEN}
+      OPS_JWT_SECRET: ${OPS_JWT_SECRET:?Set a random signing key of at least 32 bytes}
+      OPS_ANALYZER_TOKEN: ${OPS_ANALYZER_TOKEN:?Set a separate analyzer token of at least 32 characters}
+      OPS_ANALYZER_URL: http://analyzer:8001
     depends_on:
       mysql:
         condition: service_healthy
+  analyzer:
+    build: ./ml
+    environment:
+      OPS_ANALYZER_TOKEN: ${OPS_ANALYZER_TOKEN:?Set a separate analyzer token of at least 32 characters}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/ready', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
   dashboard:
     build: ./frontend
     ports:

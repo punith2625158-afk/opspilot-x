@@ -10,3 +10,5 @@ OpsPilot X is a reliability lab for synthetic telemetry and incident investigati
 For the full-stack development setup, copy `.env.example` to `.env`, generate local-only credentials, and use `docker compose up --build`. The dashboard binds to `127.0.0.1:8080`. Do not expose either track publicly or use real telemetry.
 
 [Sandbox staging release runbook](sandbox/docs/staging.md)
+
+[Full-stack ML, JWT roles, worker and test runbook](docs/full-stack-ml.md).

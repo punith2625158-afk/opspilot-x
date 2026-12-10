@@ -1,7 +1,5 @@
 package io.opspilot;
 import java.util.*;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -11,21 +9,17 @@ import org.springframework.http.HttpStatus;
 @RequestMapping("/api")
 public class IncidentController {
  private final JdbcTemplate db;
- private final String token;
- public IncidentController(JdbcTemplate db,@Value("${OPS_TOKEN:}") String token){this.db=db;this.token=token;}
- private void authorize(String header){
-  if(token.isBlank()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
-  if(!MessageDigest.isEqual(("Bearer "+token).getBytes(StandardCharsets.UTF_8),header.getBytes(StandardCharsets.UTF_8))) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
- }
+ private final JwtAccess auth;
+ public IncidentController(JdbcTemplate db,JwtAccess auth){this.db=db;this.auth=auth;}
  @GetMapping("/health") public Map<String,String> health(){return Map.of("status","ok");}
  @GetMapping("/incidents") public List<Map<String,Object>> incidents(@RequestHeader(value="Authorization",defaultValue="") String header){
-  authorize(header);
+  auth.require(header,JwtAccess.Permission.READ);
   return db.queryForList("SELECT t.id,t.service,t.latency,t.errors,t.created_at,COALESCE(s.status,'open') AS status FROM telemetry t LEFT JOIN incident_state s ON s.incident_id=t.id WHERE t.incident=TRUE ORDER BY t.id DESC LIMIT 100");
  }
 
  public record Telemetry(String service,Double latency,Double errors){}
  @PostMapping("/telemetry") public Map<String,Object> ingest(@RequestHeader(value="Authorization",defaultValue="") String header,@RequestBody Telemetry t){
-  authorize(header);
+  auth.require(header,JwtAccess.Permission.OPERATE);
   if(t==null || t.latency()==null || t.errors()==null || t.service()==null || !t.service().matches("[a-zA-Z0-9_.-]{1,80}") || !Double.isFinite(t.latency()) || t.latency()<0 || t.latency()>100000 || !Double.isFinite(t.errors()) || t.errors()<0 || t.errors()>1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
   boolean incident=t.latency()>500 || t.errors()>.05;
   if(!incident){
@@ -48,7 +42,7 @@ public class IncidentController {
  @PostMapping("/incidents/{id}/transition")
  @org.springframework.transaction.annotation.Transactional
  public Map<String,Object> transition(@RequestHeader(value="Authorization",defaultValue="") String header,@PathVariable long id,@RequestBody Map<String,String> body){
-  authorize(header);
+  auth.require(header,JwtAccess.Permission.OPERATE);
   String target=body.get("status");
   if(!"acknowledged".equals(target)&&!"resolved".equals(target))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
   var locked=db.queryForList("SELECT id FROM telemetry WHERE id=? AND incident=TRUE FOR UPDATE",id);
@@ -64,14 +58,14 @@ public class IncidentController {
  }
  @GetMapping("/incidents/{id}/audit")
  public List<Map<String,Object>> audit(@RequestHeader(value="Authorization",defaultValue="") String header,@PathVariable long id){
-  authorize(header);
+  auth.require(header,JwtAccess.Permission.READ);
   return db.queryForList("SELECT previous,current,created_at FROM incident_audit WHERE incident_id=? ORDER BY id LIMIT 100",id);
  }
 
  @Value("${DIAGNOSTICS_URL:http://diagnostics:8000}") private String diagnosticsUrl;
  @GetMapping("/incidents/{id}/recommendations")
  public Object recommendations(@RequestHeader(value="Authorization",defaultValue="") String header,@PathVariable long id){
-  authorize(header);
+  auth.require(header,JwtAccess.Permission.READ);
   var rows=db.queryForList("SELECT latency,errors FROM telemetry WHERE id=? AND incident=TRUE",id);
   if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
   var factory=new org.springframework.http.client.SimpleClientHttpRequestFactory();
