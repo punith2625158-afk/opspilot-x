@@ -1,0 +1,9 @@
+# Full-stack analyzer
+
+The Java gateway is the only application component reading and writing operational MySQL records. Its authenticated analysis endpoint loads up to 128 earlier unflagged samples for the incident's service. The current point and later telemetry never enter training. The Python service receives bounded numeric data, does not access MySQL, and has no public port. A separate internal token protects the analysis route.
+
+The advisory scorer uses a deterministic [Isolation Forest](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest.html) and upper-tail median/MAD explanations. With fewer than 20 samples it abstains. The returned score is not a probability. A signal is not a root-cause diagnosis. The Java ingest threshold still decides what enters the incident queue; analysis does not perform remediation or modify state. Seasonal calibration, ground-truth measurement, and production load testing are out of scope.
+
+Copy `.env.example` to `.env` and set independent local database, operator and internal analyzer credentials, including a random `OPS_ANALYZER_TOKEN` of at least 32 characters. Start `docker compose up --build` and open the dashboard at http://127.0.0.1:8080. This is a local synthetic demo. Do not expose it to the public internet or use real telemetry.
+
+The [Full-stack ML replay](../.github/workflows/full-stack-ml.yml) exercises Angular/nginx routing, Java, MySQL and Python on an isolated GitHub runner. It compares a cold start, normal synthetic load, a spike, later data and an analyzer outage. Only a successful run is evidence that the integrated build works. Existing MySQL volumes can optionally add `CREATE INDEX idx_service_baseline ON telemetry(service, incident, id)` if the index does not already exist; do not delete a volume to add the index.

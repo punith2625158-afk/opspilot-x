@@ -1,0 +1,40 @@
+name: Full-stack ML replay
+on:
+  push:
+    branches: [main, check/unified-ml]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      MYSQL_PASSWORD: synthetic-mysql-test-pass
+      MYSQL_ROOT_PASSWORD: synthetic-root-test-pass
+      OPS_TOKEN: synthetic-operator-test-token-not-for-live
+      OPS_ANALYZER_TOKEN: synthetic-internal-ml-token-not-for-live
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Run Python analyzer unit and API tests
+        run: |
+          python -m pip install -r ml/requirements-test.txt
+          python -m pytest -q ml
+      - name: Launch disposable full-stack environment
+        run: docker compose up -d --build
+      - name: Replay normal and anomalous telemetry through Java and MySQL
+        run: python scripts/full_stack_replay.py
+      - name: Verify that a Python outage does not corrupt incidents
+        run: |
+          docker compose stop analyzer
+          python scripts/full_stack_replay.py --outage
+      - if: always()
+        run: |
+          docker compose logs --no-color --tail=100
+          docker compose down -v

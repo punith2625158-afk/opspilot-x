@@ -6,7 +6,8 @@ CREATE TABLE IF NOT EXISTS telemetry (
  incident BOOLEAN NOT NULL,
  created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
  INDEX idx_telemetry_incident (incident,id),
- INDEX idx_service_time (service,created_at)
+ INDEX idx_service_time (service,created_at),
+ INDEX idx_service_baseline (service,incident,id)
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS incident_state (
  incident_id BIGINT PRIMARY KEY,
