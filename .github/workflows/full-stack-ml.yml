@@ -1,7 +1,7 @@
 name: Full-stack ML replay
 on:
   push:
-    branches: [main, check/unified-ml, check/jwt-worker, test/jwt-lifecycle-acceptance]
+    branches: [main, check/unified-ml, check/jwt-worker]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -29,7 +29,9 @@ jobs:
       - name: Launch disposable full-stack environment
         run: docker compose up -d --build
       - name: Verify JWT roles, concurrent transitions, and the audit trail
-        run: python scripts/smoke_fullstack.py
+        run: |
+          python scripts/smoke_fullstack.py
+          python scripts/check_incident_audit.py
       - name: Replay normal and anomalous telemetry through Java and MySQL
         run: python scripts/full_stack_replay.py
       - uses: actions/setup-node@v4

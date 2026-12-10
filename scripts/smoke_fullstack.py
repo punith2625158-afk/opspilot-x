@@ -1,78 +1,74 @@
-"""Verify JWT authorization and incident state changes in a disposable Compose stack."""
+"""Run against an isolated OpsPilot Compose instance with synthetic data."""
+import base64
+import hashlib
+import hmac
 import json
+import os
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
-from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-
-from auth_tokens import mint
+from urllib.error import HTTPError
 
 BASE = "http://127.0.0.1:8080"
-
-
-def request(path, *, token=None, payload=None, expected=200):
-    headers = {}
-    if token:
-        headers["Authorization"] = "Bearer " + token
-    if payload is not None:
-        headers["Content-Type"] = "application/json"
-    data = None if payload is None else json.dumps(payload).encode()
+def token(role, overrides=None):
+    secret = os.environ["OPS_JWT_SECRET"].encode()
+    if len(secret) < 32:
+        raise ValueError("Signing key must be at least 32 bytes")
+    def encode(value):
+        return base64.urlsafe_b64encode(value).rstrip(b"=").decode()
+    now = int(time.time())
+    header = encode(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    claims_data = {"sub": "smoke-test", "iss": os.getenv("OPS_JWT_ISSUER", "https://opspilot.local"), "aud": os.getenv("OPS_JWT_AUDIENCE", "opspilot-gateway"), "iat": now, "exp": now + 300, "roles": [role]}
+    claims_data.update(overrides or {})
+    claims = encode(json.dumps(claims_data).encode())
+    body = header + "." + claims
+    return body + "." + encode(hmac.new(secret, body.encode(), hashlib.sha256).digest())
+def request(path, payload=None, role="operator", credential=None):
+    headers = {"Authorization": "Bearer " + (token(role) if credential is None else credential), "Content-Type": "application/json"}
+    with urlopen(Request(BASE + path, data=None if payload is None else json.dumps(payload).encode(), headers=headers), timeout=5) as response:
+        return json.load(response)
+def expect_denied(credential, status):
     try:
-        response = urlopen(Request(BASE + path, data=data, headers=headers), timeout=8)
-    except HTTPError as exc:
-        response = exc
-    with response:
-        actual = response.status
-        assert actual == expected, f"{path}: expected HTTP {expected}, got {actual}"
-        return json.load(response) if actual == 200 else None
-
+        request("/api/incidents", credential=credential)
+    except HTTPError as error:
+        assert error.code == status, (error.code, status)
+    else:
+        raise AssertionError("Invalid credential accepted")
 
 def main():
-    deadline = time.monotonic() + 90
-    while True:
+    for attempt in range(30):
         try:
             assert request("/api/ready")["status"] == "ready"
             break
         except (OSError, AssertionError):
-            if time.monotonic() >= deadline:
+            if attempt == 29:
                 raise
             time.sleep(2)
-
-    operator, viewer = mint("operator"), mint("viewer")
-    service = "acceptance-" + uuid.uuid4().hex
-    telemetry = {"service": service, "latency": 900, "errors": 0.1}
-
-    request("/api/incidents", expected=401)
-    request("/api/telemetry", token=viewer, payload=telemetry, expected=403)
-    assert not any(row["service"] == service for row in request("/api/incidents", token=viewer))
-
-    assert request("/api/telemetry", token=operator, payload=telemetry)["incident"] is True
-    incident = next(row for row in request("/api/incidents", token=viewer) if row["service"] == service)
-    assert incident["status"] == "open"
-    path = f"/api/incidents/{incident['id']}"
-    assert request(path + "/recommendations", token=viewer)["mode"] == "advisory"
-
-    def transition(status, token=operator, expected=200):
-        return request(path + "/transition", token=token, payload={"status": status}, expected=expected)
-
-    transition("acknowledged", token=viewer, expected=403)
-    transition("resolved", expected=409)
-    assert request(path + "/audit", token=viewer) == []
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(transition, ("acknowledged", "acknowledged")))
-    assert all(i["status"] == "acknowledged" for i in results), results
-    assert sorted(i["changed"] for i in results) == [False, True], results
-    assert transition("resolved") == {"status": "resolved", "changed": True}
-    assert transition("resolved") == {"status": "resolved", "changed": False}
-
-    audit = [(row["previous"], row["current"]) for row in request(path + "/audit", token=viewer)]
-    assert audit == [("open", "acknowledged"), ("acknowledged", "resolved")], audit
-    visible = next(row for row in request("/api/incidents", token=viewer) if row["id"] == incident["id"])
-    assert visible["status"] == "resolved"
-    print("Lifecycle acceptance passed: viewer denied, concurrent acknowledgement applied once, and exactly two audit entries.")
-
-
+    now = int(time.time())
+    expect_denied("invalid", 401)
+    expect_denied(token("viewer", {"iat": now - 600, "exp": now - 300}), 401)
+    expect_denied(token("viewer", {"aud": "wrong-audience"}), 401)
+    expect_denied(token("viewer", {"iss": "https://invalid.example"}), 401)
+    expect_denied(token("unknown"), 403)
+    valid = token("viewer")
+    head, claims, signature = valid.split(".")
+    expect_denied(head + "." + claims + "." + ("A" if signature[0] != "A" else "B") + signature[1:], 401)
+    service = "smoke-" + uuid.uuid4().hex
+    payload = {"service": service, "latency": 900, "errors": .1}
+    request("/api/incidents", role="viewer")
+    try:
+        request("/api/telemetry", payload, role="viewer")
+    except HTTPError as error:
+        assert error.code == 403
+    else:
+        raise AssertionError("Viewer was allowed to ingest telemetry")
+    assert request("/api/telemetry", payload)["incident"]
+    incident = next(row for row in request("/api/incidents") if row["service"] == service)
+    path = "/api/incidents/" + str(incident["id"])
+    assert request(path + "/recommendations")["mode"] == "advisory"
+    assert request(path + "/transition", {"status": "acknowledged"})["status"] == "acknowledged"
+    assert request(path + "/transition", {"status": "resolved"})["status"] == "resolved"
+    assert len(request(path + "/audit")) == 2
+    print("Full-stack acceptance checks passed")
 if __name__ == "__main__":
     main()
