@@ -1,8 +1,6 @@
 package io.opspilot;
 
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,15 +20,15 @@ public final class IncidentAnalysisController {
     private static final int MAX_HISTORY = 128;
     private final JdbcTemplate database;
     private final RestClient analyzer;
-    private final String operatorToken;
+    private final JwtAccess auth;
     private final String analyzerToken;
 
     public IncidentAnalysisController(JdbcTemplate database,
-            @Value("${OPS_TOKEN:}") String operatorToken,
+            JwtAccess auth,
             @Value("${OPS_ANALYZER_TOKEN:}") String analyzerToken,
             @Value("${OPS_ANALYZER_URL:http://analyzer:8001}") URI analyzerUrl) {
         this.database = database;
-        this.operatorToken = operatorToken;
+        this.auth = auth;
         this.analyzerToken = analyzerToken;
         // The destination is operator configuration, never request input.
         var factory = new SimpleClientHttpRequestFactory();
@@ -46,11 +44,7 @@ public final class IncidentAnalysisController {
     @GetMapping("/{id}/analysis")
     public Map<String, Object> analysis(@PathVariable long id,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, defaultValue = "") String authorization) {
-        if (operatorToken.isBlank()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
-        if (!MessageDigest.isEqual(("Bearer " + operatorToken).getBytes(StandardCharsets.UTF_8),
-                authorization.getBytes(StandardCharsets.UTF_8))) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        }
+        auth.require(authorization, JwtAccess.Permission.READ);
         var current = database.query(
             "SELECT service,latency,errors FROM telemetry WHERE id=? AND incident=TRUE",
             (row, idx) -> new Incident(row.getString(1), new Point(row.getDouble(2), row.getDouble(3))), id)

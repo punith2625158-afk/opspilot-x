@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpsPilot X | Reliability lab</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+<main>
+  <header><h1>OpsPilot X</h1><small>RELIABILITY LAB / SANDBOX</small></header>
+  <p>Investigate synthetic incidents and simulate recovery. No real infrastructure is changed.</p>
+  <section aria-labelledby="telemetry-title">
+    <h2 id="telemetry-title">Inject telemetry</h2>
+    <form id="telemetry">
+      <label>Operator token <input id="token" type="password" autocomplete="off" required></label>
+      <label>Service <input id="service" value="payment-api" maxlength="80" pattern="[A-Za-z0-9_.\-]+" required></label>
+      <label>Latency in ms <input id="latency" type="number" value="800" min="0" max="100000" step="any" required></label>
+      <label>Error rate <input id="errors" type="number" value="0.08" min="0" max="1" step="any" required></label>
+      <button id="inject" type="submit">Submit telemetry</button>
+    </form>
+  </section>
+  <p id="notice" role="status" aria-live="polite">Enter your operator token to load incidents.</p>
+  <section aria-labelledby="incident-title">
+    <h2 id="incident-title">Incident queue</h2>
+    <button id="refresh" type="button">Refresh</button>
+    <div class="table-scroll" role="region" aria-label="Incident table" tabindex="0">
+      <table>
+        <thead><tr><th scope="col">Service</th><th scope="col">Latency</th><th scope="col">Errors</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+  <section aria-labelledby="evidence-title">
+    <h2 id="evidence-title">Evidence console</h2>
+    <pre id="output">Select an incident.</pre>
+  </section>
+  <a href="/docs">OpenAPI documentation</a>
+</main>
+</body>
+</html>

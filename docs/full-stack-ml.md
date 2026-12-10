@@ -4,6 +4,14 @@ The Java gateway is the only application component reading and writing operation
 
 The advisory scorer uses a deterministic [Isolation Forest](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest.html) and upper-tail median/MAD explanations. With fewer than 20 samples it abstains. The returned score is not a probability. A signal is not a root-cause diagnosis. The Java ingest threshold still decides what enters the incident queue; analysis does not perform remediation or modify state. Seasonal calibration, ground-truth measurement, and production load testing are out of scope.
 
-Copy `.env.example` to `.env` and set independent local database, operator and internal analyzer credentials, including a random `OPS_ANALYZER_TOKEN` of at least 32 characters. Start `docker compose up --build` and open the dashboard at http://127.0.0.1:8080. This is a local synthetic demo. Do not expose it to the public internet or use real telemetry.
+Copy `.env.example` to `.env` and set independent local database, operator and internal analyzer credentials, including a random `OPS_ANALYZER_TOKEN` of at least 32 characters and a different `OPS_JWT_SECRET` of at least 32 bytes. Start `docker compose up --build` and open the dashboard at http://127.0.0.1:8080. This is a local synthetic demo. Do not expose it to the public internet or use real telemetry.
 
 The [Full-stack ML replay](../.github/workflows/full-stack-ml.yml) exercises Angular/nginx routing, Java, MySQL and Python on an isolated GitHub runner. It compares a cold start, normal synthetic load, a spike, later data and an analyzer outage. Only a successful run is evidence that the integrated build works. Existing MySQL volumes can optionally add `CREATE INDEX idx_service_baseline ON telemetry(service, incident, id)` if the index does not already exist; do not delete a volume to add the index.
+
+## JWT access and simulation worker
+
+The Java gateway requires short-lived signed JWTs for all incident routes. Viewers can read incidents, diagnostics, analysis and job results. Operators and admins can ingest telemetry, transition incidents or queue a simulation. The standalone sandbox in `sandbox/` keeps its own local token mode.
+
+For local use only, load the same `OPS_JWT_SECRET` in your terminal as in Compose and create a token with `python scripts/auth_tokens.py operator`. Paste the result into the dashboard's Access token field. Do not commit the key or print tokens in application logs. This local shared-secret issuer is not a production identity service.
+
+The Java worker processes one fixed simulation result at a time with a transactional MySQL queue. It does not run a shell, call external services or change the incident's state. The request key makes retries idempotent for the same requester. If upgrading an **existing** Compose volume, apply [migration 002](../database/mysql/002_simulation_jobs.sql) to that database before starting this release; initial setup applies it automatically. Do not delete existing volumes or real data.

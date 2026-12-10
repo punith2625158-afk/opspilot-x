@@ -1,7 +1,7 @@
 name: Full-stack ML replay
 on:
   push:
-    branches: [main, check/unified-ml]
+    branches: [main, check/unified-ml, check/jwt-worker]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -13,7 +13,7 @@ jobs:
     env:
       MYSQL_PASSWORD: synthetic-mysql-test-pass
       MYSQL_ROOT_PASSWORD: synthetic-root-test-pass
-      OPS_TOKEN: synthetic-operator-test-token-not-for-live
+      OPS_JWT_SECRET: synthetic-ci-signing-secret-not-for-live-projects
       OPS_ANALYZER_TOKEN: synthetic-internal-ml-token-not-for-live
     steps:
       - uses: actions/checkout@v4
@@ -37,6 +37,7 @@ jobs:
         run: |
           npm install --no-save --package-lock=false @playwright/test@1.56.1
           npx playwright install --with-deps chromium
+          export OPS_TOKEN=$(python scripts/auth_tokens.py operator)
           npx playwright test scripts/full_stack_ui.spec.cjs --workers=1 --timeout=30000
       - name: Verify that a Python outage does not corrupt incidents
         run: |
