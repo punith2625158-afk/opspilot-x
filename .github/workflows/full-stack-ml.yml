@@ -28,6 +28,8 @@ jobs:
           python -m pytest -q ml
       - name: Launch disposable full-stack environment
         run: docker compose up -d --build
+      - name: Verify JWT roles, concurrent transitions, and the audit trail
+        run: python scripts/smoke_fullstack.py
       - name: Replay normal and anomalous telemetry through Java and MySQL
         run: python scripts/full_stack_replay.py
       - uses: actions/setup-node@v4
@@ -43,6 +45,17 @@ jobs:
         run: |
           docker compose stop analyzer
           python scripts/full_stack_replay.py --outage
+      - name: Summarize verified demo behavior
+        if: success()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## OpsPilot X synthetic demo
+          - Viewer writes rejected; operator transitions recorded.
+          - Concurrent acknowledgement applied once; audit order verified.
+          - Historical anomaly scoring, worker idempotency and Chromium UI verified.
+          - Telemetry still worked during the analyzer outage.
+          - This run did not deploy or use real infrastructure.
+          EOF
       - if: always()
         run: |
           docker compose logs --no-color --tail=100
