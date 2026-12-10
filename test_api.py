@@ -1,0 +1,49 @@
+import pytest
+from fastapi.testclient import TestClient
+import app
+@pytest.fixture
+def client(tmp_path,monkeypatch):
+    monkeypatch.setattr(app,'TOKEN','test-secret'); monkeypatch.setattr(app,'DB',str(tmp_path/'test.db')); return TestClient(app.app)
+def test_flow(client):
+    h={'Authorization':'Bearer '+app.TOKEN}; t={'service':'payments','latency':800,'errors':.1}
+    assert client.post('/api/telemetry',json=t).status_code==401
+    r=client.post('/api/telemetry',json=t,headers=h); assert r.status_code==200
+    i=r.json()['id']; assert client.get('/api/incidents',headers=h).json()[0]['id']==i
+    assert client.get(f'/api/incidents/{i}/diagnosis',headers=h).json()['evidence']['latency_ms']==800
+    p=f'/api/incidents/{i}/simulate'; a={'key':'test-key-123','approved':True}
+    assert client.post(p,json=a,headers=h).json()['real_changes'] is False
+    assert client.post(p,json=a,headers=h).status_code==409
+    assert client.post(p,json={'key':'another-key'},headers=h).status_code==403
+    assert client.get('/').status_code==200
+@pytest.mark.parametrize('latency,errors',[(-1,0),(1,2),(100001,0)])
+def test_validation(client,latency,errors):
+    assert client.post('/api/telemetry',json={'service':'x','latency':latency,'errors':errors},headers={'Authorization':'Bearer '+app.TOKEN}).status_code==422
+
+def test_protected_reads(client):
+    for p in ['/api/incidents','/api/audit','/api/incidents/1/diagnosis']:
+        assert client.get(p).status_code==401
+
+def test_adaptive_and_lifecycle(client):
+    h={'Authorization':'Bearer '+app.TOKEN}
+    def ingest(latency): return client.post('/api/telemetry',headers=h,json={'service':'api','latency':latency,'errors':0}).json()
+    for _ in range(10): assert not ingest(100)['incident']
+    r=ingest(200); assert r['adaptive']; i=r['id']; assert ingest(300)['id']==i
+    p=f'/api/incidents/{i}/simulate'
+    assert client.post(p,headers=h,json={'key':'first-key','approved':True}).status_code==200
+    assert client.post(p,headers=h,json={'key':'second-key','approved':True}).status_code==409
+    assert client.get('/api/audit',headers=h).json()[0]['incident']==i
+    assert client.get('/api/incidents',headers=h).json()[0]['status']=='recovery_simulated'
+
+def test_unconfigured(client,monkeypatch):
+    monkeypatch.setattr(app,'TOKEN',''); assert client.get('/api/incidents').status_code==503
+
+def test_policy_and_rollback_retry(client):
+    h={'Authorization':'Bearer '+app.TOKEN}
+    i=client.post('/api/telemetry',headers=h,json={'service':'api','latency':800,'errors':.1}).json()['id']
+    p=f'/api/incidents/{i}/simulate'
+    for action in ['arbitrary_shell','scale_workers']:
+        assert client.post(p,headers=h,json={'key':'invalid-key','approved':True,'action':action}).status_code==422
+    assert client.post(p,headers=h,json={'key':'rollback-key','approved':True,'simulate_failure':True}).json()['outcome']=='rollback_simulated'
+    assert client.get('/api/incidents',headers=h).json()[0]['status']=='open'
+    assert client.post(p,headers=h,json={'key':'rollback-key','approved':True}).status_code==409
+    assert client.post(p,headers=h,json={'key':'recovery-key','approved':True,'action':'clear_cache'}).json()['action']=='clear_cache'
