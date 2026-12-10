@@ -1,0 +1,144 @@
+name: OpsPilot staging release
+on:
+  push:
+    branches: [main, release/private-sandbox]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      deploy_staging:
+        description: Deploy the verified sandbox to the protected Railway staging service
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: opspilot-staging-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    name: Test and package the Python sandbox
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: sandbox
+    outputs:
+      package_sha256: ${{ steps.package.outputs.sha256 }}
+    env:
+      OPS_TOKEN: ci-only-fixture-7a12c62a2b17416ea003bf15
+      OPS_SMOKE_URL: http://127.0.0.1:18000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Run test suite
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pytest -q
+      - name: Test deployment status handling with a fake Railway CLI
+        run: bash scripts/test_staging_deploy.sh
+      - name: Lock the base image and Python runtime
+        run: |
+          set -euo pipefail
+          mkdir -p release-context
+          cp Dockerfile .dockerignore app.py engine.py requirements-runtime.txt railway.toml release-context/
+          cp -r web release-context/
+          cp scripts/deploy_staging.sh release-context/
+          docker pull python:3.13-slim
+          base=$(docker image inspect --format '{{index .RepoDigests 0}}' python:3.13-slim)
+          [[ "$base" =~ ^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$ ]]
+          sed -i "1s|^FROM python:3.13-slim$|FROM $base|" release-context/Dockerfile
+          docker build --tag opspilot:resolve release-context
+          docker run --rm --network none opspilot:resolve python -m pip freeze > release-context/requirements-runtime.txt
+          test -s release-context/requirements-runtime.txt
+          docker build --tag "opspilot:$GITHUB_SHA" release-context
+      - name: Smoke-test the locked image
+        run: |
+          set -euo pipefail
+          docker run -d --name opspilot-release -e OPS_TOKEN -e PORT=8088 \
+            -p 127.0.0.1:18000:8088 "opspilot:$GITHUB_SHA"
+          for attempt in $(seq 1 30); do
+            if curl -fsS "$OPS_SMOKE_URL/api/ready"; then break; fi
+            sleep 1
+          done
+          python scripts/smoke.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify dashboard behavior in Chromium
+        run: |
+          npm install --no-save --package-lock=false @playwright/test@1.56.1
+          npx playwright install --with-deps chromium
+          npx playwright test scripts/dashboard.spec.cjs --workers=1 --timeout=30000
+      - name: Package the tested build context
+        id: package
+        run: |
+          set -euo pipefail
+          tar -C release-context -czf opspilot-release.tar.gz .
+          sha256sum opspilot-release.tar.gz > opspilot-release.tar.gz.sha256
+          echo "sha256=$(cut -d' ' -f1 opspilot-release.tar.gz.sha256)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opspilot-release-${{ github.sha }}
+          path: |
+            sandbox/opspilot-release.tar.gz
+            sandbox/opspilot-release.tar.gz.sha256
+            sandbox/release-context/requirements-runtime.txt
+          if-no-files-found: error
+          retention-days: 14
+      - if: always()
+        run: |
+          docker logs opspilot-release || true
+          docker rm -f opspilot-release || true
+  audit:
+    name: Audit locked Python runtime
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: opspilot-release-${{ github.sha }}
+      - run: |
+          python -m pip install pip-audit==2.10.1
+          python -m pip_audit --no-deps --disable-pip -r release-context/requirements-runtime.txt
+  deploy:
+    name: Deploy to private Railway staging
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.deploy_staging
+    needs: [verify, audit]
+    environment: staging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: opspilot-release-${{ github.sha }}
+      - name: Verify and unpack the tested source
+        env:
+          EXPECTED_SHA256: ${{ needs.verify.outputs.package_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  opspilot-release.tar.gz\n' "$EXPECTED_SHA256" | sha256sum --check --strict
+          mkdir deploy-context
+          tar -xzf opspilot-release.tar.gz -C deploy-context
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Railway CLI
+        run: npm install --global @railway/cli@5.42.1
+      - name: Submit the verified context to Railway
+        working-directory: deploy-context
+        env:
+          CI: "true"
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_STAGING_TOKEN }}
+          RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
+          RAILWAY_ENVIRONMENT_ID: ${{ vars.RAILWAY_ENVIRONMENT_ID }}
+          RAILWAY_SERVICE_ID: ${{ vars.RAILWAY_SERVICE_ID }}
+        run: bash deploy_staging.sh
