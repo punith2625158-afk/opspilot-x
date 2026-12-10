@@ -23,3 +23,16 @@ def test_invalid_payload(client,payload):
 def test_missing_secret(client,monkeypatch):
     monkeypatch.delenv("OPS_TOKEN")
     assert client.get("/api/incidents",headers=AUTH).status_code==503
+
+def test_readiness(client):
+    assert client.get("/api/ready").status_code==200
+def test_recommendations(client):
+    incident=client.post("/api/telemetry",headers=AUTH,json={"service":"api","latency":900,"errors":0}).json()
+    path=f"/api/incidents/{incident['id']}/recommendations"
+    assert client.get(path).status_code==401
+    result=client.get(path,headers=AUTH)
+    assert result.status_code==200
+    assert result.json()["mode"]=="advisory"
+    assert result.json()["actions"][0]["name"]=="inspect_latency"
+def test_missing_incident(client):
+    assert client.get("/api/incidents/999/recommendations",headers=AUTH).status_code==404
