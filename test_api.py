@@ -36,3 +36,18 @@ def test_recommendations(client):
     assert result.json()["actions"][0]["name"]=="inspect_latency"
 def test_missing_incident(client):
     assert client.get("/api/incidents/999/recommendations",headers=AUTH).status_code==404
+
+def test_lifecycle(client):
+    i=client.post("/api/telemetry",headers=AUTH,json={"service":"api","latency":900,"errors":0}).json()["id"]
+    path=f"/api/incidents/{i}/transition"
+    assert client.post(path,headers=AUTH,json={"status":"resolved"}).status_code==409
+    assert client.post(path,headers=AUTH,json={"status":"acknowledged"}).json()["changed"]
+    assert not client.post(path,headers=AUTH,json={"status":"acknowledged"}).json()["changed"]
+    assert client.post(path,headers=AUTH,json={"status":"resolved"}).json()["changed"]
+    assert client.get("/api/incidents",headers=AUTH).json()[0]["status"]=="resolved"
+    assert len(client.get(f"/api/incidents/{i}/audit",headers=AUTH).json())==2
+    assert client.post(path,headers=AUTH,json={"status":"acknowledged"}).status_code==409
+def test_transition_auth(client):
+    assert client.post("/api/incidents/1/transition",json={"status":"acknowledged"}).status_code==401
+def test_audit_auth(client):
+    assert client.get("/api/incidents/1/audit").status_code==401
