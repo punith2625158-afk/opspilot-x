@@ -24,10 +24,11 @@ class IncidentControllerTest {
         when(db.queryForList(anyString())).thenReturn(List.of());
         assertTrue(controller.incidents("Bearer fixture").isEmpty());
         verify(auth).require("Bearer fixture", READ);
+        clearInvocations(db);
         assertEquals(400, assertThrows(ResponseStatusException.class,
             () -> controller.ingest("Bearer fixture", new IncidentController.Telemetry("api", null, 0.0)))
             .getStatusCode().value());
         verify(auth).require("Bearer fixture", OPERATE);
-        verifyNoMoreInteractions(db);
+        verifyNoInteractions(db);
     }
 }

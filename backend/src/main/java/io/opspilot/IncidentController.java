@@ -23,7 +23,7 @@ public class IncidentController {
   if(t==null || t.latency()==null || t.errors()==null || t.service()==null || !t.service().matches("[a-zA-Z0-9_.-]{1,80}") || !Double.isFinite(t.latency()) || t.latency()<0 || t.latency()>100000 || !Double.isFinite(t.errors()) || t.errors()<0 || t.errors()>1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
   boolean incident=t.latency()>500 || t.errors()>.05;
   if(!incident){
-   var history=db.queryForList("SELECT latency FROM telemetry WHERE service=? ORDER BY id DESC LIMIT 100",Double.class,t.service());
+   var history=db.queryForList("SELECT latency FROM telemetry WHERE service=? AND incident=FALSE ORDER BY id DESC LIMIT 100",Double.class,t.service());
    if(history.size()>=20){
     var factory=new org.springframework.http.client.SimpleClientHttpRequestFactory();
     factory.setConnectTimeout(1000);factory.setReadTimeout(1500);

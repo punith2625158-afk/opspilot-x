@@ -8,6 +8,7 @@ interface Incident {id:number;service:string;latency:number;errors:number;status
 <button (click)="load(token.value)" [disabled]="busy()">Refresh incidents</button>
 <p role="status">{{message()}}</p>
 <section><article><small>Recent incidents</small><h2>{{rows().length}}</h2></article><article><small>Open incidents</small><h2>{{openCount()}}</h2></article></section>
+<section aria-label="Incident latency chart"><article><h3>Recent incident latency</h3>@for(row of rows().slice(0,10);track row.id){<div>{{row.service}} · {{row.latency}} ms <progress [value]="row.latency" [max]="chartMax()"></progress></div>}</article></section>
 <div class="table"><table><thead><tr><th>Service</th><th>Latency (ms)</th><th>Error rate</th><th>Status</th><th>Action</th></tr></thead><tbody>
 @for (row of rows(); track row.id) {<tr><td>{{row.service}}</td><td>{{row.latency}}</td><td>{{row.errors*100}}%</td><td>{{row.status}}</td><td><button [disabled]="busy()" (click)="diagnose(row,token.value)">Diagnose</button><button [disabled]="busy()" (click)="analyze(token.value,row.id)">Analyze</button><button [disabled]="busy()" (click)="simulate(token.value,row.id)">Simulate recovery</button>@if(row.status !== 'resolved'){<button [disabled]="busy()" (click)="transition(row,token.value)">{{row.status === 'open' ? 'Acknowledge' : 'Resolve'}}</button>}</td></tr>}
 </tbody></table></div>
@@ -29,6 +30,7 @@ class Dashboard {
  private jobKeys=new Map<number,string>();
  rows=signal<Incident[]>([]);busy=signal(false);message=signal('Enter operator credentials to load incidents.');
  clearSession(){this.rows.set([]);this.analysis.set(null);this.jobKeys.clear();this.message.set('Enter your access token to load incidents.');}
+ chartMax(){return Math.max(500,...this.rows().map(r=>r.latency));}
  openCount(){return this.rows().filter(r=>r.status==='open').length;}
  async diagnose(row:Incident,token:string){this.busy.set(true);try{const response=await fetch('/api/incidents/'+row.id+'/recommendations',{headers:{Authorization:'Bearer '+token}});if(!response.ok)throw new Error('Diagnostics failed: '+response.status);const result=await response.json();this.message.set('Advisory: '+result.actions.join(', '));}catch(e){this.message.set(e instanceof Error?e.message:'Network error');}finally{this.busy.set(false);}}
  async transition(row:Incident,token:string){this.busy.set(true);try{const response=await fetch('/api/incidents/'+row.id+'/transition',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({status:row.status==='open'?'acknowledged':'resolved'})});if(!response.ok)throw new Error('Transition failed: '+response.status);await this.load(token);}catch(e){this.message.set(e instanceof Error?e.message:'Network error');}finally{this.busy.set(false);}}
