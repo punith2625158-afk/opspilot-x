@@ -33,12 +33,15 @@ jobs:
         run: |
           python -m pip install -r requirements.txt
           python -m pytest -q
+      - name: Test deployment status handling with a fake Railway CLI
+        run: bash scripts/test_staging_deploy.sh
       - name: Lock the base image and Python runtime
         run: |
           set -euo pipefail
           mkdir -p release-context
           cp Dockerfile .dockerignore app.py engine.py requirements-runtime.txt railway.toml release-context/
           cp -r web release-context/
+          cp scripts/deploy_staging.sh release-context/
           docker pull python:3.13-slim
           base=$(docker image inspect --format '{{index .RepoDigests 0}}' python:3.13-slim)
           [[ "$base" =~ ^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$ ]]
@@ -125,16 +128,4 @@ jobs:
           RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
           RAILWAY_ENVIRONMENT_ID: ${{ vars.RAILWAY_ENVIRONMENT_ID }}
           RAILWAY_SERVICE_ID: ${{ vars.RAILWAY_SERVICE_ID }}
-        run: |
-          set -euo pipefail
-          : "${RAILWAY_TOKEN:?Configure an environment-scoped staging token}"
-          for id in "$RAILWAY_PROJECT_ID" "$RAILWAY_ENVIRONMENT_ID" "$RAILWAY_SERVICE_ID"; do
-            [[ "$id" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] || {
-              echo "::error::Configure the Railway staging project, environment and service IDs."
-              exit 1
-            }
-          done
-          railway up --ci --project "$RAILWAY_PROJECT_ID" \
-            --environment "$RAILWAY_ENVIRONMENT_ID" --service "$RAILWAY_SERVICE_ID" \
-            --message "OpsPilot GitHub Actions $GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT ($GITHUB_SHA)"
-          echo "Railway build submitted and built. Confirm the deployment reached SUCCESS after the readiness check in the Railway dashboard." >> "$GITHUB_STEP_SUMMARY"
+        run: bash deploy_staging.sh
