@@ -23,6 +23,7 @@ public final class JwtAccess {
     public enum Permission { READ, OPERATE }
     private final NimbusJwtDecoder decoder;
     private final String audience;
+    private final SubjectRateLimit subjectLimits = new SubjectRateLimit();
 
     public JwtAccess(@Value("${OPS_JWT_SECRET:}") String secret,
                      @Value("${OPS_JWT_ISSUER:https://opspilot.local}") String issuer,
@@ -69,6 +70,7 @@ public final class JwtAccess {
         if (permission == Permission.OPERATE && !roles.contains("operator") && !roles.contains("admin")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
+        if (!subjectLimits.allow(subject)) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
         return subject;
     }
 }

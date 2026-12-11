@@ -8,11 +8,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class ApiRateLimit extends OncePerRequestFilter {
  private final Bucket bucket=new Bucket();
  static final class Bucket {
-  private double tokens=120;
+  private double tokens=240;
   private long last=System.nanoTime();
   synchronized boolean allow(){
    long now=System.nanoTime();
-   tokens=Math.min(120,tokens+Math.max(0,now-last)/1_000_000_000.0*20);
+   tokens=Math.min(240,tokens+Math.max(0,now-last)/1_000_000_000.0*40);
    last=now;
    if(tokens<1)return false;
    tokens-=1;return true;

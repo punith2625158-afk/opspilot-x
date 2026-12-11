@@ -21,3 +21,7 @@ The Java worker processes one fixed simulation result at a time with a transacti
 New incident transitions record the authenticated JWT subject; legacy entries remain NULL because their actor cannot be reconstructed. Apply [migration 003](../database/mysql/003_actor_archive.sql) once after migration 002 on existing databases, after backing up and stopping gateway writers. Fresh Compose databases apply both at initialization. The migration is additive but not rerunnable; inspect existing columns and indexes before applying a partially completed migration. Do not delete existing volumes.
 
 Completed simulation jobs older than 30 days are moved transactionally into an archive (up to 250 per minute). Archived IDs and request keys remain readable and deduplicated. No queued job is archived. The 10,000 active-row safety cap still applies to recent jobs, so high volume can require a larger capacity policy. Archive storage is intentionally retained, not a complete storage-retention solution. The archive is not tamper-evident or a substitute for backups.
+
+## Request admission
+
+The gateway now retains a process-wide 240-request burst / 40 requests per second safety bucket and an additional 100-request burst / 20 requests per second bucket per verified JWT subject. Subject state is bounded to 1,024 identities, expires after 15 minutes idle and cannot be reset by minting a new token with the same subject. Limits are process-local, not distributed quotas; aggregate protection can still reject unrelated requests during overload.
