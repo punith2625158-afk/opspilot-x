@@ -25,3 +25,7 @@ Completed simulation jobs older than 30 days are moved transactionally into an a
 ## Request admission
 
 The gateway now retains a process-wide 240-request burst / 40 requests per second safety bucket and an additional 100-request burst / 20 requests per second bucket per verified JWT subject. Subject state is bounded to 1,024 identities, expires after 15 minutes idle and cannot be reset by minting a new token with the same subject. Limits are process-local, not distributed quotas; aggregate protection can still reject unrelated requests during overload.
+
+## Operational monitoring
+
+Operators can read `/api/metrics` for process-local request counts, client/server errors, throttling, mean latency and cumulative latency buckets. The endpoint requires operator authorization and does not cache responses. Metrics reset on restart and contain no request payloads or subject identifiers. Use `/api/ready` for schema readiness and `/api/health` for liveness. Production still requires a durable external metrics collector and alert delivery; do not interpret these counters as historical monitoring.

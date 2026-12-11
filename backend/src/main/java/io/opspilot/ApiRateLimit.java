@@ -7,6 +7,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 public class ApiRateLimit extends OncePerRequestFilter {
  private final Bucket bucket=new Bucket();
+ final GatewayMetrics metrics=new GatewayMetrics();
  static final class Bucket {
   private double tokens=240;
   private long last=System.nanoTime();
@@ -19,9 +20,18 @@ public class ApiRateLimit extends OncePerRequestFilter {
   }
  }
  @Override protected void doFilterInternal(HttpServletRequest req,HttpServletResponse res,FilterChain chain)throws ServletException,IOException{
-  if(req.getRequestURI().startsWith("/api/")&&!req.getRequestURI().equals("/api/health")&&!bucket.allow()){
-   res.setStatus(429);res.setHeader("Retry-After","1");return;
+  if(!req.getRequestURI().startsWith("/api/")){chain.doFilter(req,res);return;}
+  long start=System.nanoTime();
+  boolean failed=false;
+  try {
+   if(!req.getRequestURI().equals("/api/health")&&!bucket.allow()){
+    res.setStatus(429);res.setHeader("Retry-After","1");return;
+   }
+   chain.doFilter(req,res);
+  } catch(IOException|ServletException|RuntimeException error) {
+   failed=true;throw error;
+  } finally {
+   metrics.record(failed?500:res.getStatus(),System.nanoTime()-start);
   }
-  chain.doFilter(req,res);
  }
 }

@@ -44,6 +44,8 @@ def main():
     telemetry = {"service": service, "latency": 900, "errors": 0.1}
 
     request("/api/incidents", expected=401)
+    request("/api/metrics", expected=401)
+    request("/api/metrics", token=viewer, expected=403)
     request("/api/telemetry", token=viewer, payload=telemetry, expected=403)
     assert not any(row["service"] == service for row in request("/api/incidents", token=viewer))
 
@@ -71,6 +73,10 @@ def main():
     assert audit == [("open", "acknowledged", "sandbox-operator"), ("acknowledged", "resolved", "sandbox-operator")], audit
     visible = next(row for row in request("/api/incidents", token=viewer) if row["id"] == incident["id"])
     assert visible["status"] == "resolved"
+    metrics = request("/api/metrics", token=operator)
+    assert metrics["requests"] > 0 and metrics["client_errors"] >= 3
+    assert metrics["latency_le_ms"]["+Inf"] == metrics["requests"]
+    assert metrics["scope"] == "single process since startup"
     print("Lifecycle acceptance passed: viewer denied, concurrent acknowledgement applied once, and exactly two audit entries.")
 
 
