@@ -32,16 +32,18 @@ class Approval(BaseModel):
     risk:float=Field(default=.6,ge=0,le=1,allow_inf_nan=False)
     cost:float=Field(default=.3,ge=0,le=1,allow_inf_nan=False)
 def operator(authorization:str=Header(default='')):
-    if not TOKEN: raise HTTPException(503,'Configure OPS_TOKEN')
-    if not secrets.compare_digest(authorization.encode(),('Bearer '+TOKEN).encode()): raise HTTPException(401,'Operator token required')
+    if len(TOKEN) < 32: raise HTTPException(503,'Configure OPS_TOKEN')
+    if len(authorization)>4096 or not secrets.compare_digest(authorization.encode(),('Bearer '+TOKEN).encode()): raise HTTPException(401,'Operator token required')
 @app.middleware('http')
 async def security(request,call_next):
     response=await call_next(request)
     response.headers['X-Content-Type-Options']='nosniff'; response.headers['X-Frame-Options']='DENY'; response.headers['Referrer-Policy']='no-referrer'
     if request.url.path.startswith('/api/'): response.headers['Cache-Control']='no-store'
+    if request.url.path in ('/', '/index.html', '/dashboard.js', '/dashboard.css'):
+        response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     return response
 @app.get('/api/health')
-def health(): return {'status':'ok','mode':'sandbox','storage':'sqlite','configured':bool(TOKEN)}
+def health(): return {'status':'ok','mode':'sandbox','storage':'sqlite','configured':len(TOKEN)>=32}
 @app.get('/api/ready', include_in_schema=False)
 def readiness():
     if len(TOKEN) < 32:

@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 import app
 @pytest.fixture
 def client(tmp_path,monkeypatch):
-    monkeypatch.setattr(app,'TOKEN','test-secret'); monkeypatch.setattr(app,'DB',str(tmp_path/'test.db')); return TestClient(app.app)
+    monkeypatch.setattr(app,'TOKEN','test-only-operator-token-at-least-32-bytes'); monkeypatch.setattr(app,'DB',str(tmp_path/'test.db')); return TestClient(app.app)
 def test_flow(client):
     h={'Authorization':'Bearer '+app.TOKEN}; t={'service':'payments','latency':800,'errors':.1}
     assert client.post('/api/telemetry',json=t).status_code==401
@@ -50,6 +50,7 @@ def test_policy_and_rollback_retry(client):
 
 
 def test_readiness_requires_configured_writable_store(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(app, 'TOKEN', 'short')
     assert client.get('/api/ready').status_code == 503
     monkeypatch.setattr(app, 'TOKEN', 'x' * 32)
     assert client.get('/api/ready').json() == {'status': 'ready', 'mode': 'sandbox'}
@@ -57,3 +58,18 @@ def test_readiness_requires_configured_writable_store(client, tmp_path, monkeypa
     failure = client.get('/api/ready')
     assert failure.status_code == 503
     assert failure.json() == {'detail': 'Storage unavailable'}
+
+
+def test_weak_token_fails_closed(client, monkeypatch):
+    monkeypatch.setattr(app, 'TOKEN', 'short')
+    assert client.get('/api/incidents', headers={'Authorization': 'Bearer short'}).status_code == 503
+    assert client.get('/api/health').json()['configured'] is False
+
+
+def test_dashboard_security_headers(client):
+    response = client.get('/')
+    assert response.status_code == 200
+    assert "script-src 'self'" in response.headers['Content-Security-Policy']
+    assert "frame-ancestors 'none'" in response.headers['Content-Security-Policy']
+    assert client.get('/api/health').headers['Cache-Control'] == 'no-store'
+    assert client.get('/api/incidents', headers={'Authorization': 'Bearer ' + 'x' * 5000}).status_code == 401
