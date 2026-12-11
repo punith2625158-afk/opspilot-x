@@ -34,6 +34,8 @@ jobs:
           python scripts/check_incident_audit.py
       - name: Replay normal and anomalous telemetry through Java and MySQL
         run: python scripts/full_stack_replay.py
+      - name: Measure bounded local API latency
+        run: python scripts/benchmark_fullstack.py
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
