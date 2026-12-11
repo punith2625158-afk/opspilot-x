@@ -71,8 +71,10 @@ jobs:
       - name: Verify dashboard behavior in Chromium
         run: |
           npm install --no-save --package-lock=false @playwright/test@1.56.1
-          npx playwright install --with-deps chromium
-          npx playwright test scripts/dashboard.spec.cjs --workers=1 --timeout=30000
+          docker run --rm --network host --user "$(id -u):$(id -g)" \
+            -e OPS_TOKEN -e OPS_SMOKE_URL -e HOME=/tmp \
+            -v "$PWD:/work" -w /work mcr.microsoft.com/playwright:v1.56.1-noble \
+            ./node_modules/.bin/playwright test scripts/dashboard.spec.cjs --workers=1 --timeout=30000
       - name: Package the tested build context
         id: package
         run: |

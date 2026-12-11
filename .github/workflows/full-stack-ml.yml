@@ -52,9 +52,11 @@ jobs:
       - name: Verify the Angular analysis view in Chromium
         run: |
           npm install --no-save --package-lock=false @playwright/test@1.56.1
-          npx playwright install --with-deps chromium
           export OPS_TOKEN=$(python scripts/auth_tokens.py operator)
-          npx playwright test scripts/full_stack_ui.spec.cjs --workers=1 --timeout=30000
+          docker run --rm --network host --user "$(id -u):$(id -g)" \
+            -e OPS_TOKEN -e OPS_SMOKE_URL -e HOME=/tmp \
+            -v "$PWD:/work" -w /work mcr.microsoft.com/playwright:v1.56.1-noble \
+            ./node_modules/.bin/playwright test scripts/full_stack_ui.spec.cjs --workers=1 --timeout=30000
       - name: Verify that a Python outage does not corrupt incidents
         run: |
           docker compose stop analyzer
