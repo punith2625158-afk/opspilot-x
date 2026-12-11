@@ -42,7 +42,7 @@ class Dashboard {
  openCount(){return this.rows().filter(r=>r.status==='open').length;}
  async diagnose(row:Incident,token:string){this.busy.set(true);try{const response=await fetch('/api/incidents/'+row.id+'/recommendations',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok)throw new Error('Diagnostics failed: '+response.status);const result=await response.json();this.message.set('Advisory: '+result.actions.join(', '));}catch(e){this.message.set(e instanceof Error?e.message:'Network error');}finally{this.busy.set(false);}}
  async transition(row:Incident,token:string){this.busy.set(true);try{const response=await fetch('/api/incidents/'+row.id+'/transition',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({status:row.status==='open'?'acknowledged':'resolved'}),signal:AbortSignal.timeout(8000)});if(!response.ok)throw new Error('Transition failed: '+response.status);await this.load(token);}catch(e){this.message.set(e instanceof Error?e.message:'Network error');}finally{this.busy.set(false);}}
- async load(token:string){this.analysis.set(null);this.busy.set(true);this.rows.set([]);try{const response=await fetch('/api/incidents',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok)throw new Error('Request failed: '+response.status);this.rows.set(await response.json());this.message.set('Incidents loaded.');}catch(e){this.message.set(e instanceof Error?e.message:'Network error');}finally{this.busy.set(false);}}
+ async load(token:string){this.analysis.set(null);this.busy.set(true);this.rows.set([]);try{const response=await fetch('/api/incidents',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok)throw new Error('Request failed: '+response.status);this.rows.set(await response.json());this.message.set('Incidents loaded.');return true;}catch(e){this.message.set(e instanceof Error?e.message:'Network error');return false;}finally{this.busy.set(false);}}
  async inject(token:string,service:string,latency:number,errors:number){
   if(this.busy()) return;
   if(!token.trim()){this.message.set('Enter an access token first.');return;}
@@ -53,8 +53,9 @@ class Dashboard {
    if(response.status===403)throw new Error('An operator or admin token is required to submit telemetry.');
    if(!response.ok)throw new Error('Telemetry rejected: '+response.status);
    const result=await response.json();
-   await this.load(token);
-   this.message.set(result.incident?'Telemetry accepted; incident detected.':'Telemetry accepted; no incident detected.');
+   const refreshed=await this.load(token);
+   const outcome=result.incident?'Telemetry accepted; incident detected.':'Telemetry accepted; no incident detected.';
+   this.message.set(refreshed?outcome:outcome+' Queue refresh failed; use Refresh incidents.');
   }catch(e){this.message.set(e instanceof Error?e.message+' (Refresh before retrying an uncertain submission.)':'Network error');}
   finally{this.busy.set(false);}
  }

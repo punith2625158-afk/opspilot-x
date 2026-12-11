@@ -16,6 +16,7 @@ def db():
         c.execute('CREATE TABLE IF NOT EXISTS audit(key TEXT PRIMARY KEY, incident INTEGER, action TEXT, outcome TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS telemetry(id INTEGER PRIMARY KEY, service TEXT NOT NULL, latency REAL NOT NULL, errors REAL NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP)')
         c.execute('CREATE INDEX IF NOT EXISTS telemetry_service_id ON telemetry(service,id DESC)')
+        c.execute('CREATE TABLE IF NOT EXISTS telemetry_classification(telemetry_id INTEGER PRIMARY KEY REFERENCES telemetry(id), incident INTEGER NOT NULL CHECK(incident IN (0,1)))')
         c.execute('CREATE INDEX IF NOT EXISTS incidents_service_status ON incidents(service,status)')
         c.commit()
         with c: yield c
@@ -66,13 +67,15 @@ def audit():
 def ingest(t:Telemetry):
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
-        history=[r[0] for r in c.execute('SELECT latency FROM telemetry WHERE service=? AND errors<=.05 AND latency<=500 ORDER BY id DESC LIMIT 50',(t.service,))]
+        history=[r[0] for r in c.execute('SELECT t.latency FROM telemetry t JOIN telemetry_classification f ON f.telemetry_id=t.id WHERE t.service=? AND f.incident=0 ORDER BY t.id DESC LIMIT 50',(t.service,))]
         adaptive=False
         if len(history)>=10:
             med=statistics.median(history); mad=statistics.median(abs(x-med) for x in history)
             adaptive=t.latency>med+max(50,6*1.4826*mad)
-        c.execute('INSERT INTO telemetry(service,latency,errors) VALUES(?,?,?)',(t.service,t.latency,t.errors))
-        if not detect([t.latency],t.errors) and not adaptive: return {'incident':False}
+        flagged=bool(detect([t.latency],t.errors) or adaptive)
+        sample=c.execute('INSERT INTO telemetry(service,latency,errors) VALUES(?,?,?)',(t.service,t.latency,t.errors))
+        c.execute('INSERT INTO telemetry_classification(telemetry_id,incident) VALUES(?,?)',(sample.lastrowid,int(flagged)))
+        if not flagged: return {'incident':False}
         cause='Elevated error rate' if t.errors>.05 else 'Elevated latency'
         old=c.execute('SELECT id FROM incidents WHERE service=? AND status="open" ORDER BY id DESC LIMIT 1',(t.service,)).fetchone()
         if old: return {'incident':True,'id':old['id'],'deduplicated':True}

@@ -73,3 +73,25 @@ def test_dashboard_security_headers(client):
     assert "frame-ancestors 'none'" in response.headers['Content-Security-Policy']
     assert client.get('/api/health').headers['Cache-Control'] == 'no-store'
     assert client.get('/api/incidents', headers={'Authorization': 'Bearer ' + 'x' * 5000}).status_code == 401
+
+def test_adaptive_incidents_do_not_poison_baseline(client):
+    headers={'Authorization':'Bearer '+app.TOKEN}
+    def submit(latency):
+        return client.post('/api/telemetry',headers=headers,json={'service':'baseline','latency':latency,'errors':0}).json()
+    for _ in range(10):
+        assert submit(100)['incident'] is False
+    initial=submit(200)
+    assert initial['adaptive'] is True
+    for _ in range(30):
+        assert submit(200)['incident'] is True
+    assert client.post(f"/api/incidents/{initial['id']}/simulate",headers=headers,json={'key':'baseline-recovery','approved':True}).status_code==200
+    final=submit(200)
+    assert final['adaptive'] is True
+    assert final['id'] != initial['id']
+
+def test_unclassified_legacy_samples_are_not_training_data(client):
+    headers={'Authorization':'Bearer '+app.TOKEN}
+    with app.db() as c:
+        c.executemany('INSERT INTO telemetry(service,latency,errors) VALUES(?,?,?)',[('legacy',100,0)]*20)
+    response=client.post('/api/telemetry',headers=headers,json={'service':'legacy','latency':200,'errors':0})
+    assert response.status_code==200 and response.json()['incident'] is False
