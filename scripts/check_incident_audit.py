@@ -71,6 +71,9 @@ def main():
 
     audit = [(row["previous"], row["current"], row["actor"]) for row in request(path + "/audit", token=viewer)]
     assert audit == [("open", "acknowledged", "sandbox-operator"), ("acknowledged", "resolved", "sandbox-operator")], audit
+    proof = request(path + "/audit-integrity", token=viewer)
+    assert proof["valid"] and proof["signed"] == 2 and proof["unsigned"] == 0, proof
+    request(path + "/audit-integrity", expected=401)
     visible = next(row for row in request("/api/incidents", token=viewer) if row["id"] == incident["id"])
     assert visible["status"] == "resolved"
     metrics = request("/api/metrics", token=operator)

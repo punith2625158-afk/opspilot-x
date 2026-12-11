@@ -9,7 +9,7 @@ public class ReadinessController {
  static final List<String> CHECKS = List.of(
   "SELECT COUNT(*) FROM telemetry WHERE id=0",
   "SELECT COUNT(*) FROM incident_state WHERE incident_id=0",
-  "SELECT COUNT(actor) FROM incident_audit WHERE id=0",
+  "SELECT COUNT(integrity_tag) FROM incident_audit WHERE id=0",
   "SELECT COUNT(*) FROM simulation_jobs WHERE id=0",
   "SELECT COUNT(*) FROM simulation_jobs_archive WHERE id=0",
   "SELECT COUNT(*) FROM simulation_queue_guard WHERE id=1"

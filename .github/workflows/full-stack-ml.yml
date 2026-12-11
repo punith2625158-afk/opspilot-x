@@ -14,6 +14,7 @@ jobs:
       MYSQL_PASSWORD: synthetic-mysql-test-pass
       MYSQL_ROOT_PASSWORD: synthetic-root-test-pass
       OPS_JWT_SECRET: synthetic-ci-signing-secret-not-for-live-projects
+      OPS_AUDIT_KEY: synthetic-ci-audit-secret-not-for-live-projects
       OPS_ANALYZER_TOKEN: synthetic-internal-ml-token-not-for-live
     steps:
       - uses: actions/checkout@v4

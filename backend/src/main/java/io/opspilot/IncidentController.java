@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 public class IncidentController {
  private final JdbcTemplate db;
  private final JwtAccess auth;
+ @Value("${OPS_AUDIT_KEY:}") private String auditKey="";
  public IncidentController(JdbcTemplate db,JwtAccess auth){this.db=db;this.auth=auth;}
  @GetMapping("/health") public Map<String,String> health(){return Map.of("status","ok");}
  @GetMapping("/incidents") public List<Map<String,Object>> incidents(@RequestHeader(value="Authorization",defaultValue="") String header){
@@ -51,15 +52,36 @@ public class IncidentController {
   String current=states.isEmpty()?"open":states.getFirst().get("status").toString();
   if(current.equals(target))return Map.of("status",current,"changed",false);
   if(!((current.equals("open")&&target.equals("acknowledged"))||(current.equals("acknowledged")&&target.equals("resolved"))))throw new ResponseStatusException(HttpStatus.CONFLICT);
+  if(!AuditIntegrity.configured(auditKey))throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Audit signing unavailable");
+  var entries=integrityEntries(id);
+  var verified=AuditIntegrity.verify(auditKey,id,entries,current);
+  if(!verified.valid())throw new ResponseStatusException(HttpStatus.CONFLICT,"Audit integrity check failed");
+  String tag=AuditIntegrity.sign(auditKey,id,entries.size()+1,verified.tail(),new AuditIntegrity.Entry(current,target,actor,null));
   if(states.isEmpty())db.update("INSERT INTO incident_state(incident_id,status) VALUES(?,?)",id,target);
   else db.update("UPDATE incident_state SET status=? WHERE incident_id=?",target,id);
-  db.update("INSERT INTO incident_audit(incident_id,previous,current,actor) VALUES(?,?,?,?)",id,current,target,actor);
+  db.update("INSERT INTO incident_audit(incident_id,previous,current,actor,integrity_tag) VALUES(?,?,?,?,?)",id,current,target,actor,tag);
   return Map.of("status",target,"changed",true);
  }
  @GetMapping("/incidents/{id}/audit")
  public List<Map<String,Object>> audit(@RequestHeader(value="Authorization",defaultValue="") String header,@PathVariable long id){
   auth.require(header,JwtAccess.Permission.READ);
   return db.queryForList("SELECT previous,current,created_at,actor FROM incident_audit WHERE incident_id=? ORDER BY id LIMIT 100",id);
+ }
+
+ private List<AuditIntegrity.Entry> integrityEntries(long id){
+  return db.query("SELECT previous,current,actor,integrity_tag FROM incident_audit WHERE incident_id=? ORDER BY id LIMIT 3",
+   (row,n)->new AuditIntegrity.Entry(row.getString(1),row.getString(2),row.getString(3),row.getString(4)),id);
+ }
+ @GetMapping("/incidents/{id}/audit-integrity")
+ @org.springframework.transaction.annotation.Transactional(readOnly=true)
+ public Map<String,Object> auditIntegrity(@RequestHeader(value="Authorization",defaultValue="") String header,@PathVariable long id){
+  auth.require(header,JwtAccess.Permission.READ);
+  if(!AuditIntegrity.configured(auditKey))throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+  var states=db.queryForList("SELECT COALESCE(s.status,'open') AS status FROM telemetry t LEFT JOIN incident_state s ON s.incident_id=t.id WHERE t.id=? AND t.incident=TRUE",id);
+  if(states.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+  var result=AuditIntegrity.verify(auditKey,id,integrityEntries(id),states.getFirst().get("status").toString());
+  return Map.of("valid",result.valid(),"signed",result.signed(),"unsigned",result.unsigned(),
+    "scope","transition and actor integrity; not externally anchored");
  }
 
  @Value("${DIAGNOSTICS_URL:http://diagnostics:8000}") private String diagnosticsUrl;
