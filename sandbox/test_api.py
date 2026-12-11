@@ -95,3 +95,27 @@ def test_unclassified_legacy_samples_are_not_training_data(client):
         c.executemany('INSERT INTO telemetry(service,latency,errors) VALUES(?,?,?)',[('legacy',100,0)]*20)
     response=client.post('/api/telemetry',headers=headers,json={'service':'legacy','latency':200,'errors':0})
     assert response.status_code==200 and response.json()['incident'] is False
+
+
+def test_oversized_body_is_rejected_before_database_access(client):
+    headers={'Authorization':'Bearer '+app.TOKEN,'Content-Type':'application/json'}
+    response=client.post('/api/telemetry',headers=headers,content=b'x'*(app.MAX_BODY_BYTES+1))
+    assert response.status_code==413
+    assert not __import__('pathlib').Path(app.DB).exists()
+
+def test_chunked_body_limit():
+    import asyncio
+    asyncio.run(_exercise_chunked_body_limit())
+
+async def _exercise_chunked_body_limit():
+    # Exercise the ASGI middleware directly so content-length cannot mask the limit.
+    messages=iter([
+        {'type':'http.request','body':b'x'*40000,'more_body':True},
+        {'type':'http.request','body':b'x'*30000,'more_body':False},
+    ])
+    sent=[]
+    async def receive(): return next(messages)
+    async def send(message): sent.append(message)
+    async def downstream(scope,receive,send): raise AssertionError('Oversized body reached downstream')
+    await app.BoundedApiBody(downstream)({'type':'http','path':'/api/telemetry','method':'POST','headers':[]},receive,send)
+    assert sent[0]['status']==413

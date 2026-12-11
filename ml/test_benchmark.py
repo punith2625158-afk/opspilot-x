@@ -4,7 +4,7 @@ import random
 import time
 from statistics import median
 
-from ml.classifier import analyze
+from ml.classifier import analyze, clear_model_cache
 
 
 def metrics(rows):
@@ -23,9 +23,12 @@ def metrics(rows):
 
 
 def evaluate(seed=42):
+    clear_model_cache()
     rng = random.Random(seed)
     rows = {"fixed_threshold": [], "robust_mad": [], "isolation_forest": []}
     durations = []
+    cold_durations = []
+    warm_durations = []
     abstentions = 0
     # Each workload receives its own earlier training window.
     for center, jitter, err, spread in [
@@ -52,10 +55,12 @@ def evaluate(seed=42):
                 errors = min(1.0, errors + max(0.008, spread * 8))
             samples.append(((latency, errors), True))
         rng.shuffle(samples)
-        for sample, label in samples:
+        for index, (sample, label) in enumerate(samples):
             start = time.perf_counter()
             result = analyze(sample, history)
-            durations.append((time.perf_counter() - start) * 1000)
+            elapsed = (time.perf_counter() - start) * 1000
+            durations.append(elapsed)
+            (cold_durations if index == 0 else warm_durations).append(elapsed)
             if result["status"] != "scored":
                 abstentions += 1
             rows["isolation_forest"].append((label, result["assessment"] == "anomalous"))
@@ -71,7 +76,9 @@ def evaluate(seed=42):
             "p50": round(median(durations), 2),
             "p95": round(durations[(95 * len(durations) + 99) // 100 - 1], 2),
         },
-        "limitations": "Synthetic labels; no production accuracy or throughput inference.",
+        "cold_fit_p50_ms": round(median(cold_durations), 2),
+        "warm_score_p50_ms": round(median(warm_durations), 2),
+        "limitations": "Synthetic labels and four repeated fixed baselines; no production accuracy or throughput inference.",
     }
 
 

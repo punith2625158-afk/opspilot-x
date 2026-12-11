@@ -3,9 +3,54 @@ from contextlib import contextmanager
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Header, Depends
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field
 from engine import Action, rank, detect, ALLOW
+MAX_BODY_BYTES = 64 * 1024
+
+class BoundedApiBody:
+    """Bound request bodies before JSON parsing, including chunked writes."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope["path"].startswith("/api/") or scope["method"] not in ("POST", "PUT", "PATCH"):
+            return await self.app(scope, receive, send)
+        async def reject(status, detail):
+            await JSONResponse({"detail": detail}, status_code=status,
+                headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})(scope, receive, send)
+        for key, value in scope.get("headers", []):
+            if key == b"content-length":
+                try:
+                    length = int(value)
+                except ValueError:
+                    return await reject(400, "Invalid content length")
+                if length < 0:
+                    return await reject(400, "Invalid content length")
+                if length > MAX_BODY_BYTES:
+                    return await reject(413, "Request body too large")
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            if len(body) + len(chunk) > MAX_BODY_BYTES:
+                return await reject(413, "Request body too large")
+            body.extend(chunk)
+            if not message.get("more_body", False):
+                break
+        replayed = False
+        async def replay():
+            nonlocal replayed
+            if replayed:
+                return await receive()
+            replayed = True
+            return {"type": "http.request", "body": bytes(body), "more_body": False}
+        return await self.app(scope, replay, send)
+
 app=FastAPI(title='OpsPilot X',version='0.5.0')
+app.add_middleware(BoundedApiBody)
 DB=os.getenv('OPS_DB','opspilot.db'); TOKEN=os.getenv('OPS_TOKEN','')
 @contextmanager
 def db():

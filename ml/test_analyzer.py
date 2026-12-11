@@ -43,3 +43,18 @@ def test_http_validation_and_separate_authentication(monkeypatch):
     payload["history"] = []
     payload["current"]["errors"] = 1.5
     assert client.post("/v1/analysis", json=payload, headers=header).status_code == 422
+
+
+def test_cache_is_bounded_and_invalidates_on_baseline_change():
+    from ml.classifier import _fit_baseline, clear_model_cache
+    clear_model_cache()
+    try:
+        first = analyze((900, 0.2), BASELINE)
+        assert first == analyze((900, 0.2), list(BASELINE))
+        assert _fit_baseline.cache_info().hits == 1
+        assert _fit_baseline.cache_info().misses == 1
+        analyze((900, 0.2), BASELINE[:-1] + [(130, 0.012)])
+        assert _fit_baseline.cache_info().misses == 2
+        assert _fit_baseline.cache_info().maxsize == 16
+    finally:
+        clear_model_cache()
