@@ -18,3 +18,15 @@ test('shows the Java-to-Python advisory result and clears it on credential chang
   await expect(result).toHaveCount(0);
   await expect(row).toHaveCount(0);
 });
+
+test('injects synthetic telemetry through the Angular dashboard', async ({page}) => {
+  await page.goto('http://127.0.0.1:8080');
+  await page.getByLabel('Access token').fill(process.env.OPS_TOKEN);
+  const service = 'ui-demo-' + Date.now();
+  await page.getByLabel('Service', {exact:true}).fill(service);
+  await page.getByLabel('Latency (ms)', {exact:true}).fill('850');
+  await page.getByLabel('Error rate (0–1)', {exact:true}).fill('0.12');
+  await page.getByRole('button', {name:'Submit telemetry'}).click();
+  await expect(page.getByRole('status')).toHaveText('Telemetry accepted; incident detected.');
+  await expect(page.getByRole('row').filter({hasText:service})).toBeVisible();
+});
