@@ -7,6 +7,10 @@ OpsPilot X is a reliability lab for synthetic telemetry and incident investigati
 | **Verified sandbox demo** | [sandbox/](sandbox/) | Python, SQLite and browser dashboard. Investigate an incident and approve simulated recovery. No real infrastructure changes. |
 | **Full-stack development** | [compose.yaml](compose.yaml) | Angular, Java gateway and MySQL. This path is under active development and is not the sandbox deployment. |
 
+## Run the full stack in a private browser cloud environment
+
+[GitHub Codespaces setup](docs/codespaces.md) runs the original Compose stack on demand, subject to included usage. This is not permanent hosting; keep the forwarded dashboard private.
+
 ## Verified evidence and deployment
 
 - Public **synthetic sandbox**: https://opspilot-x-sandbox.onrender.com (operator token required for incident operations; free-tier SQLite storage is ephemeral).
