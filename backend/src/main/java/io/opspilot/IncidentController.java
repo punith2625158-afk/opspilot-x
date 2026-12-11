@@ -42,8 +42,8 @@ public class IncidentController {
  @PostMapping("/incidents/{id}/transition")
  @org.springframework.transaction.annotation.Transactional
  public Map<String,Object> transition(@RequestHeader(value="Authorization",defaultValue="") String header,@PathVariable long id,@RequestBody Map<String,String> body){
-  auth.require(header,JwtAccess.Permission.OPERATE);
-  String target=body.get("status");
+  String actor=auth.require(header,JwtAccess.Permission.OPERATE);
+  String target=body==null?null:body.get("status");
   if(!"acknowledged".equals(target)&&!"resolved".equals(target))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
   var locked=db.queryForList("SELECT id FROM telemetry WHERE id=? AND incident=TRUE FOR UPDATE",id);
   if(locked.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -53,13 +53,13 @@ public class IncidentController {
   if(!((current.equals("open")&&target.equals("acknowledged"))||(current.equals("acknowledged")&&target.equals("resolved"))))throw new ResponseStatusException(HttpStatus.CONFLICT);
   if(states.isEmpty())db.update("INSERT INTO incident_state(incident_id,status) VALUES(?,?)",id,target);
   else db.update("UPDATE incident_state SET status=? WHERE incident_id=?",target,id);
-  db.update("INSERT INTO incident_audit(incident_id,previous,current) VALUES(?,?,?)",id,current,target);
+  db.update("INSERT INTO incident_audit(incident_id,previous,current,actor) VALUES(?,?,?,?)",id,current,target,actor);
   return Map.of("status",target,"changed",true);
  }
  @GetMapping("/incidents/{id}/audit")
  public List<Map<String,Object>> audit(@RequestHeader(value="Authorization",defaultValue="") String header,@PathVariable long id){
   auth.require(header,JwtAccess.Permission.READ);
-  return db.queryForList("SELECT previous,current,created_at FROM incident_audit WHERE incident_id=? ORDER BY id LIMIT 100",id);
+  return db.queryForList("SELECT previous,current,created_at,actor FROM incident_audit WHERE incident_id=? ORDER BY id LIMIT 100",id);
  }
 
  @Value("${DIAGNOSTICS_URL:http://diagnostics:8000}") private String diagnosticsUrl;

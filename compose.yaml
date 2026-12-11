@@ -10,6 +10,7 @@ services:
       - mysql_data:/var/lib/mysql
       - ./database/mysql/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
       - ./database/mysql/002_simulation_jobs.sql:/docker-entrypoint-initdb.d/002_simulation_jobs.sql:ro
+      - ./database/mysql/003_actor_archive.sql:/docker-entrypoint-initdb.d/003_actor_archive.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost --silent"]
       interval: 5s

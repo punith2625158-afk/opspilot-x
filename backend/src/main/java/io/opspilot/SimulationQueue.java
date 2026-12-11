@@ -20,6 +20,8 @@ public final class SimulationQueue {
     private static final Pattern REQUEST_KEY = Pattern.compile("[A-Za-z0-9_.:-]{8,80}");
     private static final int MAX_PENDING = 250;
     private static final int MAX_RETAINED = 10_000;
+    static final String ARCHIVE_INSERT = "INSERT INTO simulation_jobs_archive SELECT * FROM simulation_jobs WHERE status='completed' AND completed_at < UTC_TIMESTAMP(6) - INTERVAL 30 DAY ORDER BY id LIMIT 250";
+    static final String ARCHIVE_REMOVE = "DELETE j FROM simulation_jobs j JOIN simulation_jobs_archive a ON a.id=j.id WHERE j.status='completed'";
     private static final String RESULT = "SIMULATED_NO_EXTERNAL_EFFECT";
     private static final String COLUMNS = "id, incident_id, created_by, status, result";
     private static final RowMapper<Job> JOB = (row, n) -> new Job(
@@ -71,13 +73,29 @@ public final class SimulationQueue {
     }
 
     private Optional<Job> byKey(long incidentId, String requestKey) {
-        return db.query("SELECT " + COLUMNS + " FROM simulation_jobs WHERE incident_id=? AND request_key=?",
+        var active = db.query("SELECT " + COLUMNS + " FROM simulation_jobs WHERE incident_id=? AND request_key=?",
             JOB, incidentId, requestKey).stream().findFirst();
+        return active.or(() -> db.query("SELECT " + COLUMNS + " FROM simulation_jobs_archive WHERE incident_id=? AND request_key=?",
+            JOB, incidentId, requestKey).stream().findFirst());
     }
 
     public Optional<Job> find(long incidentId, long id) {
-        return db.query("SELECT " + COLUMNS + " FROM simulation_jobs WHERE incident_id=? AND id=?",
+        var active = db.query("SELECT " + COLUMNS + " FROM simulation_jobs WHERE incident_id=? AND id=?",
             JOB, incidentId, id).stream().findFirst();
+        return active.or(() -> db.query("SELECT " + COLUMNS + " FROM simulation_jobs_archive WHERE incident_id=? AND id=?",
+            JOB, incidentId, id).stream().findFirst());
+    }
+
+    // Preserve audit data and idempotency when completed jobs age out.
+    @Scheduled(fixedDelay = 60000, initialDelay = 60000)
+    public void archiveCompleted() {
+        tx.executeWithoutResult(status -> {
+            db.queryForObject("SELECT id FROM simulation_queue_guard WHERE id=1 FOR UPDATE", Integer.class);
+            int copied = db.update(ARCHIVE_INSERT);
+            if (copied > 0 && db.update(ARCHIVE_REMOVE) != copied) {
+                throw new IllegalStateException("Archive row count mismatch; transaction rolled back");
+            }
+        });
     }
 
     @Scheduled(fixedDelay = 1000)

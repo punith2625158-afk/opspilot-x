@@ -13,7 +13,7 @@ docker compose exec -T mysql sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump 
 test -s "$work/backup.sql"
 mysql_ci -e 'CREATE DATABASE opspilot_restore_ci'
 mysql_ci opspilot_restore_ci < "$work/backup.sql"
-for table in telemetry incident_state incident_audit simulation_queue_guard simulation_jobs; do
+for table in telemetry incident_state incident_audit simulation_queue_guard simulation_jobs simulation_jobs_archive; do
   # Every table has a primary key in its first column.
   mysql_ci opspilot -e "SELECT * FROM \`$table\` ORDER BY 1" > "$work/original"
   mysql_ci opspilot_restore_ci -e "SELECT * FROM \`$table\` ORDER BY 1" > "$work/restored"

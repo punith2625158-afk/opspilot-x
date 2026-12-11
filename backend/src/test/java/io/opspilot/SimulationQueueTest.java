@@ -50,4 +50,31 @@ class SimulationQueueTest {
         order.verify(manager).commit(any());
         verifyNoMoreInteractions(db);
     }
+    @Test
+    void archivesCompletedJobsAtomically() {
+        var db = mock(JdbcTemplate.class);
+        var manager = mock(PlatformTransactionManager.class);
+        when(manager.getTransaction(any(TransactionDefinition.class))).thenReturn(new SimpleTransactionStatus(true));
+        when(db.update(SimulationQueue.ARCHIVE_INSERT)).thenReturn(2);
+        when(db.update(SimulationQueue.ARCHIVE_REMOVE)).thenReturn(2);
+        new SimulationQueue(db, manager).archiveCompleted();
+        var order = inOrder(db, manager);
+        order.verify(manager).getTransaction(any(TransactionDefinition.class));
+        order.verify(db).queryForObject("SELECT id FROM simulation_queue_guard WHERE id=1 FOR UPDATE", Integer.class);
+        order.verify(db).update(SimulationQueue.ARCHIVE_INSERT);
+        order.verify(db).update(SimulationQueue.ARCHIVE_REMOVE);
+        order.verify(manager).commit(any());
+    }
+
+    @Test
+    void archiveMismatchRollsBack() {
+        var db = mock(JdbcTemplate.class);
+        var manager = mock(PlatformTransactionManager.class);
+        when(manager.getTransaction(any(TransactionDefinition.class))).thenReturn(new SimpleTransactionStatus(true));
+        when(db.update(SimulationQueue.ARCHIVE_INSERT)).thenReturn(2);
+        when(db.update(SimulationQueue.ARCHIVE_REMOVE)).thenReturn(1);
+        assertThrows(IllegalStateException.class, () -> new SimulationQueue(db, manager).archiveCompleted());
+        verify(manager).rollback(any());
+        verify(manager, never()).commit(any());
+    }
 }

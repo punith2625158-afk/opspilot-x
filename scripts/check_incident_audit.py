@@ -67,8 +67,8 @@ def main():
     assert transition("resolved") == {"status": "resolved", "changed": True}
     assert transition("resolved") == {"status": "resolved", "changed": False}
 
-    audit = [(row["previous"], row["current"]) for row in request(path + "/audit", token=viewer)]
-    assert audit == [("open", "acknowledged"), ("acknowledged", "resolved")], audit
+    audit = [(row["previous"], row["current"], row["actor"]) for row in request(path + "/audit", token=viewer)]
+    assert audit == [("open", "acknowledged", "sandbox-operator"), ("acknowledged", "resolved", "sandbox-operator")], audit
     visible = next(row for row in request("/api/incidents", token=viewer) if row["id"] == incident["id"])
     assert visible["status"] == "resolved"
     print("Lifecycle acceptance passed: viewer denied, concurrent acknowledgement applied once, and exactly two audit entries.")

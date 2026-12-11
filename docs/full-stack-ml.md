@@ -15,3 +15,9 @@ The Java gateway requires short-lived signed JWTs for all incident routes. Viewe
 For local use only, load the same `OPS_JWT_SECRET` in your terminal as in Compose and create a token with `python scripts/auth_tokens.py operator`. Paste the result into the dashboard's Access token field. Do not commit the key or print tokens in application logs. This local shared-secret issuer is not a production identity service.
 
 The Java worker processes one fixed simulation result at a time with a transactional MySQL queue. It does not run a shell, call external services or change the incident's state. The request key makes retries idempotent for the same requester. If upgrading an **existing** Compose volume, apply [migration 002](../database/mysql/002_simulation_jobs.sql) to that database before starting this release; initial setup applies it automatically. Do not delete existing volumes or real data.
+
+## Audit identity and archival (schema 003)
+
+New incident transitions record the authenticated JWT subject; legacy entries remain NULL because their actor cannot be reconstructed. Apply [migration 003](../database/mysql/003_actor_archive.sql) once after migration 002 on existing databases, after backing up and stopping gateway writers. Fresh Compose databases apply both at initialization. The migration is additive but not rerunnable; inspect existing columns and indexes before applying a partially completed migration. Do not delete existing volumes.
+
+Completed simulation jobs older than 30 days are moved transactionally into an archive (up to 250 per minute). Archived IDs and request keys remain readable and deduplicated. No queued job is archived. The 10,000 active-row safety cap still applies to recent jobs, so high volume can require a larger capacity policy. Archive storage is intentionally retained, not a complete storage-retention solution. The archive is not tamper-evident or a substitute for backups.
