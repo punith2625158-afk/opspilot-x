@@ -1,0 +1,6 @@
+# CI-only override: reuse the JAR verified by Maven on the runner.
+services:
+  gateway:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.ci

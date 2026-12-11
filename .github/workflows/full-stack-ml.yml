@@ -26,8 +26,16 @@ jobs:
         run: |
           python -m pip install -r ml/requirements-test.txt
           python -m pytest -q ml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - name: Build and verify gateway once using cached Maven dependencies
+        run: mvn -B -f backend/pom.xml verify
       - name: Launch disposable full-stack environment
-        run: docker compose up -d --build
+        run: docker compose -f compose.yaml -f compose.ci.yaml up -d --build
       - name: Verify JWT roles, concurrent transitions, and the audit trail
         run: |
           python scripts/smoke_fullstack.py
